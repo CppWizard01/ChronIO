@@ -1,0 +1,367 @@
+meta:
+  name: "ChronIO"
+  version: "0.2"
+  desc: "ISA for a flexible Protocol Emulator"
+
+hardware_mapping:
+  pins:
+    total: 24
+    allocation:
+      inputs:  "[7:0] Dedicated Inputs (ui_in[7:0]; [2:0] used by Host SPI: SCK, CS_n, MOSI)"
+      outputs: "[15:8] Dedicated Outputs (uo_out[7:0]; [8] used by Host SPI: MISO)"
+      bidir:   "[23:16] Bidirectional (uio[7:0], direction by PINDIRS[7:0], open-drain by PINDIRS[15:8])"
+    
+    register_view_16b:
+      pins_read:  "{bidir_in[7:0], inputs[7:0]}"
+      pins_write: "{bidir_out[7:0], outputs[15:8]}"
+
+memory_architecture:
+  instruction_ram:
+    type: "IHP SRAM Macro"
+    size: "1024x32" # 4KB
+    access: "Host Write (when lanes halted), Engine 4-Lane Barrel Read"
+  
+  data_ram:
+    type: "Flip-Flops / Shared SRAM Window"
+    size: "64x16"
+  
+  host_interface:
+    method: "4-Wire SPI Target (Always Active when rst_n=1)"
+    pins_used: "ui_in[2:0] (SCK, CS_n, MOSI) + uo_out[0] (MISO); lanes boot halted after reset until Host enables them"
+    silicon_id: "ChronIO" # READ_ID SPI command shifts out 8-byte ASCII "ChronIO" + hardware SRAM BIST
+
+assembler_syntax:
+  comments: [";", "//"]
+  directives: "."
+  immediates:
+    prefix: "#"
+    hex: "0x"
+    bin: "0b"
+  overhead:
+    delay_format: "[delay]"
+    sideset_format: "side N"
+
+instruction_format:
+  width: 32
+  fields:
+    opcode:  [31, 27]
+    delay:   [26, 22]
+    sideset: [21, 19]
+    operand: [18, 0]
+
+opcodes:
+  SYS:
+    val: 0x00
+    format: "sub[18:15] arg[14:0]"
+    desc: "System ops (NOP, HALT, IRQ, SIG, CLR, TRIG, BRK, SYNC) mapped by sub"
+  JMP:
+    val: 0x01
+    format: "cond[18:15] pin_sel[14:10] addr[9:0]"
+    desc: "Conditional or unconditional jump (pin_sel selects pin for PIN/NPIN)"
+  CALL:
+    val: 0x02
+    format: "rsvd[18:10] addr[9:0]"
+    desc: "Subroutine call (pushes PC+1 to 4-deep hardware lane return stack)"
+  RET:
+    val: 0x03
+    format: "rsvd[18:0]"
+    desc: "Return from subroutine (pops lane return stack)"
+  WAIT:
+    val: 0x04
+    format: "mode[18:16] pol[15:14] srcA[13:10] srcB[9:6] tmo_en[5] sync_tcmp[4] rsvd[3:0]"
+    desc: "mode: 0=1-pin, 1=2-pin, 2=4-pin mask, 3=sync-word, 4=internal (auto-clears EVT on wake when pol[0]=1); sync_tcmp: TCMP <= TSTAMP + TPER"
+  OUT:
+    val: 0x05
+    format: "at[18] ph[17:16] dst[15:12] cnt[11:8] op[7:6] ser[5] rsvd[4:0]"
+    desc: "Shift cnt bits (1..16, 0=16) out from OSR (ser=0: parallel 1-cycle, ser=1: serial stream at SERDIV through LCCFG)"
+  IN:
+    val: 0x06
+    format: "at[18] ph[17:16] src[15:12] cnt[11:8] op[7:6] ser[5] rsvd2[4:0]"
+    desc: "Shift cnt bits (1..16, 0=16) in to ISR (ser=0: parallel 1-cycle, ser=1: serial stream at SERDIV through LCCFG)"
+  SET:
+    val: 0x07
+    format: "at[18] ph[17:16] dir[15] hi[14] rsvd[13:8] imm8[7:0]"
+    desc: "Write 8-bit immediate to PINS (dir=0) or PINDIRS (dir=1); hi=0 writes [7:0], hi=1 writes [15:8]"
+  MOV:
+    val: 0x08
+    format: "dst[18:14] src[13:9] op[8:7] rsvd[6:0]"
+    desc: "Move data between registers with optional transform (NONE, INV, BREV, BSWAP)"
+  PUSH:
+    val: 0x09
+    format: "blk[18] iffull[17] rsvd[16:0]"
+    desc: "Push ISR to Receive FIFO"
+  PULL:
+    val: 0x0A
+    format: "blk[18] ifempty[17] rsvd[16:0]"
+    desc: "Pull Transmit FIFO to OSR"
+  LDI:
+    val: 0x0B
+    format: "rd[18:16] imm16[15:0]"
+    desc: "Load 16-bit immediate into GPR R0..R7"
+  ALU:
+    val: 0x0C
+    format: "fn[18:15] rd[14:12] rs[11:9] imm_en[8] rt_imm8[7:0]"
+    desc: "Arithmetic and Logic Operations"
+  BIT:
+    val: 0x0D
+    format: "fn[18:17] rd[16:14] rs[13:11] rsvd[10:4] bit_idx[3:0]"
+    desc: "Bitwise manipulation (BSET, BCLR, BTGL, BTST)"
+  LD:
+    val: 0x0E
+    format: "rd[18:16] rs[15:13] post_inc[12] rsvd[11:8] imm8[7:0]"
+    desc: "Load from Data RAM (supports post-increment)"
+  ST:
+    val: 0x0F
+    format: "rt[18:16] rs[15:13] post_inc[12] rsvd[11:8] imm8[7:0]"
+    desc: "Store to Data RAM (supports post-increment)"
+  LINK:
+    val: 0x10
+    format: "fn[18:15] reg_sel[14:12] cnt[11:8] rsvd[7:0]"
+    desc: "Bitstream conditioning control (CRC reset/feed/check, stuffer reset, CDR lock)"
+  XCHG:
+    val: 0x11
+    format: "at[18] ph[17:16] rsvd[15:12] cnt[11:8] rsvd2[7:6] ser[5] rsvd3[4:0]"
+    desc: "Simultaneous OUT + IN shift of cnt bits (1..16, 0=16; ser=0: parallel, ser=1: serial full-duplex stream at SERDIV)"
+  LOOP:
+    val: 0x12
+    format: "use_X[18] count[17:14] len[13:10] rsvd[9:0]"
+    desc: "Hardware zero-overhead loop (count & len encode 1..16 with 0=16)"
+  JTBL:
+    val: 0x13
+    format: "src[18:14] mask[13:10] rsvd[9:0]"
+    desc: "Computed table jump for PIDs"
+
+sys_ops:
+  NOP:  {val: 0x00, desc: "No operation"}
+  HALT: {val: 0x01, desc: "Halt lane execution"}
+  IRQ:  {val: 0x02, desc: "Assert host interrupt request"}
+  SIG:  {val: 0x03, desc: "Set inter-lane event flag EVT[arg[2:0]]"}
+  CLR:  {val: 0x04, desc: "Clear inter-lane event flag EVT[arg[2:0]]"}
+  TRIG: {val: 0x05, desc: "Trigger protocol-aware logic analyzer capture"}
+  BRK:  {val: 0x06, desc: "Software breakpoint for debugging"}
+  SYNC: {val: 0x07, desc: "Synchronize TCMP <= TIME + arg[14:0] (or TIME + TPER if arg=0)"}
+
+cond_codes:
+  # ALU Flags
+  ALWAYS:  {val: 0x00, desc: "Unconditional execution"}
+  Z:       {val: 0x01, desc: "Zero flag set (Result is 0)"}
+  NZ:      {val: 0x02, desc: "Not Zero flag (Result != 0)"}
+  C:       {val: 0x03, desc: "Carry/Borrow flag set"}
+  NC:      {val: 0x04, desc: "No Carry/Borrow flag"}
+
+  # Loop Counters
+  X_DEC:   {val: 0x05, desc: "Decrement X register, true if X != 0 before decrement"}
+  Y_DEC:   {val: 0x06, desc: "Decrement Y register, true if Y != 0 before decrement"}
+
+  # Check Pin State
+  PIN:     {val: 0x07, desc: "Selected PIN state is High (1)"}
+  NPIN:    {val: 0x08, desc: "Selected PIN state is Low (0)"}
+
+  # Data condition
+  OSRE:    {val: 0x09, desc: "Output Shift Register Empty"}
+  RXF:     {val: 0x0A, desc: "Receive FIFO Full"}
+  TXE:     {val: 0x0B, desc: "Transmit FIFO Empty"}
+  SERBUSY: {val: 0x0C, desc: "Serial bit-streamer (.SER) is busy shifting"}
+
+  # System Events
+  T:       {val: 0x0D, desc: "Timeout flag set (last WAIT timed out)"}
+  EVT:     {val: 0x0E, desc: "Selected inter-lane event flag is active"}
+  CRCOK:   {val: 0x0F, desc: "CRC check passed"}
+
+wait_modes:
+  PIN1:     {val: 0x0, desc: "Wait on single pin srcA for pol (0=LOW, 1=HIGH, 2=RISE, 3=FALL)"}
+  PIN2:     {val: 0x1, desc: "Wait on 2-pin condition (pol: 0=I2C_START, 1=I2C_STOP, 2=USB_SE0, 3=USB_DIFF)"}
+  MASK4:    {val: 0x2, desc: "Wait for 4-pin masked match: (pins[in_base+:4] & srcB) == srcA"}
+  SYNC8:    {val: 0x3, desc: "Shift incoming bits into ISR until ISR[7:0] == {srcB, srcA}"}
+  INTERNAL: {val: 0x4, desc: "Internal wait (srcA[1:0]: 0=TIME, 1=EVT with auto-clear if pol[0]=1, 2=SER, 3=FIFO)"}
+
+mov_ops:
+  NONE:  {val: 0x0, desc: "Normal copy: dst <= src"}
+  INV:   {val: 0x1, desc: "Bitwise invert: dst <= ~src"}
+  BREV:  {val: 0x2, desc: "16-bit bit-reverse: dst <= bitrev16(src)"}
+  BSWAP: {val: 0x3, desc: "Byte swap: dst <= {src[7:0], src[15:8]}"}
+
+bit_ops:
+  BSET: {val: 0x0, desc: "Set bit: rd <= rs | (1 << bit_idx)"}
+  BCLR: {val: 0x1, desc: "Clear bit: rd <= rs & ~(1 << bit_idx)"}
+  BTGL: {val: 0x2, desc: "Toggle bit: rd <= rs ^ (1 << bit_idx)"}
+  BTST: {val: 0x3, desc: "Test bit: Z <= ((rs >> bit_idx) & 1) == 0"}
+
+out_dsts:
+  PINS:    {val: 0x0, desc: "Drive mapped output pins"}
+  PINDIRS: {val: 0x1, desc: "Drive mapped output enables"}
+  PC:      {val: 0x2, desc: "Shift cnt bits into low bits of PC"}
+  NULL:    {val: 0x3, desc: "Discard cnt bits from OSR"}
+  ISR:     {val: 0x4, desc: "Loopback cnt bits from OSR into ISR"}
+  LFSR:    {val: 0x5, desc: "Stream bits from 32-bit LFSR/CRC generator (60 Mbps PRBS BERT mode)"}
+  PIPE:    {val: 0x6, desc: "Zero-copy cut-through pipe into Lane (N+1) OSR"}
+
+out_ops:
+  NORMAL:   {val: 0x0, desc: "Normal shift"}
+  AUTOPULL: {val: 0x1, desc: "Auto-pull next 16-bit word from TX FIFO when OSR empties"}
+  INVERT:   {val: 0x2, desc: "Bitwise invert driven pin values"}
+  PULSE:    {val: 0x3, desc: "1-clock (16.67 ns) glitch/crowbar pulse at TCMP then snap back"}
+
+in_srcs:
+  PINS:   {val: 0x0, desc: "Sample mapped input pins"}
+  NULL:   {val: 0x1, desc: "Shift cnt zeros into ISR"}
+  ONES:   {val: 0x2, desc: "Shift cnt ones into ISR"}
+  OSR:    {val: 0x3, desc: "Loopback cnt bits from OSR into ISR"}
+  TSTAMP: {val: 0x4, desc: "Shift low cnt bits of TSTAMP into ISR"}
+
+in_ops:
+  NORMAL:   {val: 0x0, desc: "Normal shift into ISR"}
+  AUTOPUSH: {val: 0x1, desc: "Auto-push ISR to RX FIFO when 16 bits have been shifted in"}
+  INVERT:   {val: 0x2, desc: "Bitwise invert sampled pin values"}
+
+host_spi_cmds:
+  READ_ID:      {val: 0x00, desc: "Read 8-byte ASCII Silicon ID ('ChronIO\\0')"}
+  WRITE_IMEM:   {val: 0x01, desc: "Write 32-bit instruction word to IMEM[addr10] (when lanes halted)"}
+  READ_IMEM:    {val: 0x02, desc: "Read 32-bit instruction word from IMEM[addr10]"}
+  LANE_CTRL:    {val: 0x03, desc: "Enable, halt, single-step, or reset lanes [3:0]"}
+  PUSH_TX_FIFO: {val: 0x04, desc: "Push 16-bit word into selected lane's TX FIFO"}
+  POP_RX_FIFO:  {val: 0x05, desc: "Pop 16-bit word from selected lane's RX FIFO"}
+  READ_STATUS:  {val: 0x06, desc: "Read lane STATUS registers & FIFO levels"}
+  DBG_RW:       {val: 0x07, desc: "Debug read/write lane PC, GPRs, or breakpoint"}
+  RUN_BIST:     {val: 0xFF, desc: "Run on-chip 1024x32 SRAM March-C self-test and return pass bit"}
+
+link_ops:
+  CRC_RST:   {val: 0x0, desc: "Reset 32-bit CRC accumulator (0xFFFFFFFF if cnt[0]=0 else 0x00000000)"}
+  CRC_REG:   {val: 0x1, desc: "Feed cnt bits from GPR R[reg_sel] into CRC"}
+  CRC_OSR:   {val: 0x2, desc: "Feed cnt bits from OSR into CRC"}
+  CRC_ISR:   {val: 0x3, desc: "Feed cnt bits from ISR into CRC"}
+  CRC_CHK:   {val: 0x4, desc: "Compare CRC against CRCCHK (or Ethernet 0xDEBB20E3) and update Z/CRCOK"}
+  STUFF_RST: {val: 0x5, desc: "Reset bit-stuffer / destuffer consecutive-bit counter"}
+  CDR_RST:   {val: 0x6, desc: "Reset DPLL clock-data recovery phase tracker"}
+
+sfrs:
+  R0_R7:
+    val: 0x00
+    span: 8
+    access: "RW"
+    desc: "GPRs (6=X, 7=Y)"
+  OSR:
+    val: 0x08
+    access: "RW"
+    desc: "Output Shift Register (Data out)"
+  ISR:
+    val: 0x09
+    access: "RW"
+    desc: "Input Shift Register (Data in)"
+  PINS:
+    val: 0x0A
+    access: "RW"
+    desc: "Read returns {bidir_in[7:0], inputs[7:0]}; Write drives {bidir_out[7:0], outputs[15:8]}"
+  PINDIRS:
+    val: 0x0B
+    access: "RW"
+    reset_val: 0x0000
+    desc: "Bits [7:0]: 0=Input, 1=Output for bidir [23:16]. Bits [15:8]: Open-Drain mask for bidir [23:16]."
+  TIME:
+    val: 0x0C
+    access: "R"
+    desc: "Global free-running system timer"
+  TCMP:
+    val: 0x0D
+    access: "RW"
+    desc: "Target timestamp; auto-increments by TPER on .AT"
+  TSTAMP:
+    val: 0x0E
+    access: "R"
+    desc: "Hardware captured edge time"
+  TMO:
+    val: 0x0F
+    access: "RW"
+    desc: "Reload value in 4-clock lane slots"
+  FIFO:
+    val: 0x10
+    access: "RW"
+    desc: "Read pops TX FIFO, Write pushes RX FIFO"
+  CRCL:
+    val: 0x11
+    access: "RW"
+    desc: "CRC Current Value / Result (Low 16-bit)"
+  CRCH:
+    val: 0x12
+    access: "RW"
+    desc: "CRC Current Value / Result (High 16-bit)"
+  POLYL:
+    val: 0x13
+    access: "RW"
+    desc: "CRC Polynomial (Low 16-bit)"
+  POLYH:
+    val: 0x14
+    access: "RW"
+    desc: "CRC Polynomial (High 16-bit)"
+  SERDIV:
+    val: 0x15
+    access: "RW"
+    desc: "Bit-stream clock divider for .SER mode on OUT/IN/XCHG"
+  SERCFG:
+    val: 0x16
+    access: "RW"
+    reset_val: 0x0000
+    desc: "Bit[0]=CPOL, Bit[1]=CPHA, Bit[2]=MSB_First, Bit[3]=Ext_Clk, Bits[7:4]=Clk_Pin"
+  LCCFG:
+    val: 0x17
+    access: "RW"
+    reset_val: 0x0000
+    desc: "Bits[2:0]: 0=Raw, 1=NRZI, 2=Manchester. Bit[3]=Bit-Stuff En. Bit[4]=DPLL En. Bit[5]=CRC32 Residue Mode. Bit[6]=Stuff Mode (0=USB 6-ones, 1=CAN 5-identical). Bit[7]=DIFF_EN (zero-skew differential D+/D- pair on out_base & out_base+1)."
+  STATUS:
+    val: 0x18
+    access: "R"
+    reset_val: 0x0000
+    desc: "Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE, Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL"
+  EVT:
+    val: 0x19
+    access: "RW"
+    desc: "Event Flags (Interrupts/Triggers)"
+  TPER:
+    val: 0x1A
+    access: "RW"
+    desc: "Time period auto-added to TCMP"
+  CRCCHK:
+    val: 0x1B
+    access: "RW"
+    desc: "Target CRC residue (HW handles 32-bit Ethernet const natively)"
+  LANEID:
+    val: 0x1C
+    access: "R"
+    desc: "Reads 0-3. Defines which of the 4 concurrent state machine lanes is executing."
+  PINCFG0:
+    val: 0x1D
+    access: "RW"
+    desc: "Bits[3:0]=out_base, Bits[7:4]=in_base, Bits[11:8]=set_base, Bits[15:12]=sideset_base"
+  PINCFG1:
+    val: 0x1E
+    access: "RW"
+    desc: "Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bit[11]=open_drain, Bits[15:13]=evt_sel"
+  NULL:
+    val: 0x1F
+    access: "RW"
+    desc: "Bit bucket: reads as 0, writes are ignored"
+
+alu_ops:
+  # Arithmetic Operations
+  ADD:   {val: 0x00, desc: "Add A + B"}
+  SUB:   {val: 0x01, desc: "C = borrow (A < B)"}
+  ADC:   {val: 0x02, desc: "Add A + B + C"}
+  SBC:   {val: 0x03, desc: "C = borrow"}
+
+  # Logical Operations
+  AND:   {val: 0x04, desc: "Bitwise AND"}
+  OR:    {val: 0x05, desc: "Bitwise OR"}
+  XOR:   {val: 0x06, desc: "Bitwise exclusive OR"}
+
+  # Logical Shiftings
+  SHL:   {val: 0x07, desc: "Shift Left Logical, zero fill LSB"}
+  SHR:   {val: 0x08, desc: "Shift Right Logical, zero fill MSB"}
+  ASR:   {val: 0x09, desc: "Arithmetic Shift Right, sign extend"}
+  ROL:   {val: 0x0A, desc: "Rotate Left"}
+  ROR:   {val: 0x0B, desc: "Rotate Right"}
+
+  # Additional Operations
+  CMP:   {val: 0x0C, desc: "Subtract, updates Z/C only"}
+  TST:   {val: 0x0D, desc: "AND, updates Z only"}
+  PAR:   {val: 0x0E, desc: "Calculate parity"}
+  BREV8: {val: 0x0F, desc: "Reverse 8 bits"}
