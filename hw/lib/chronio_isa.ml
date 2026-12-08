@@ -4,10 +4,11 @@
 open Base
 open Hardcaml
 
-let instr_width = 32
-let data_width  = 16
-let pc_width    = 10
-let num_lanes   = 4
+let instr_width    = 32
+let data_width     = 16
+let pc_width       = 10
+let num_lanes      = 4
+let num_link_lanes = 2
 
 (* --- Common 32-Bit Instruction Word Bit Slices (Hardcaml Signal) --- *)
 module Slice = struct
@@ -19,7 +20,6 @@ module Slice = struct
 
   (* Shared bit positions across OUT, IN, SET, XCHG *)
   let at_bit  i = bit i 18
-  let phase   i = select i 17 16
   let cnt4    i = select i 11 8
   let ser_bit i = bit i 5
 end
@@ -28,10 +28,10 @@ module Opcode = struct
   let width = 5
   type t =
     | SYS        (* 0x00: System ops (NOP, HALT, IRQ, SIG, CLR, TRIG, BRK, SYNC) mapped by sub *)
-    | JMP        (* 0x01: Conditional or unconditional jump (pin_sel selects pin for PIN/NPIN) *)
+    | JMP        (* 0x01: Conditional or unconditional jump (4-bit pin_sel selects pin 0..15 for PIN/NPIN) *)
     | CALL       (* 0x02: Subroutine call (pushes PC+1 to 4-deep hardware lane return stack) *)
     | RET        (* 0x03: Return from subroutine (pops lane return stack) *)
-    | WAIT       (* 0x04: mode: 0=1-pin, 1=2-pin, 2=4-pin mask, 3=sync-word, 4=internal (auto-clears EVT on wake when pol[0]=1); sync_tcmp: TCMP <= TSTAMP + TPER *)
+    | WAIT       (* 0x04: mode: 0=1-pin, 1=2-pin, 2=sync-word, 3=internal (auto-clears EVT on wake when pol[0]=1); sync_tcmp: TCMP <= TSTAMP + TPER *)
     | OUT        (* 0x05: Shift cnt bits (1..16, 0=16) out from OSR (ser=0: parallel 1-cycle, ser=1: serial stream at SERDIV through LCCFG) *)
     | IN         (* 0x06: Shift cnt bits (1..16, 0=16) in to ISR (ser=0: parallel 1-cycle, ser=1: serial stream at SERDIV through LCCFG) *)
     | SET        (* 0x07: Write 8-bit immediate to PINS (dir=0) or PINDIRS (dir=1); hi=0 writes [7:0], hi=1 writes [15:8] *)
@@ -41,12 +41,9 @@ module Opcode = struct
     | LDI        (* 0x0B: Load 16-bit immediate into GPR R0..R7 *)
     | ALU        (* 0x0C: Arithmetic and Logic Operations *)
     | BIT        (* 0x0D: Bitwise manipulation (BSET, BCLR, BTGL, BTST) *)
-    | LD         (* 0x0E: Load from Data RAM (supports post-increment) *)
-    | ST         (* 0x0F: Store to Data RAM (supports post-increment) *)
-    | LINK       (* 0x10: Bitstream conditioning control (CRC reset/feed/check, stuffer reset, CDR lock) *)
-    | XCHG       (* 0x11: Simultaneous OUT + IN shift of cnt bits (1..16, 0=16; ser=0: parallel, ser=1: serial full-duplex stream at SERDIV) *)
-    | LOOP       (* 0x12: Hardware zero-overhead loop (count & len encode 1..16 with 0=16) *)
-    | JTBL       (* 0x13: Computed table jump for PIDs *)
+    | LINK       (* 0x0E: Bitstream conditioning control on .SER/LINK lanes (0..num_link_lanes-1: CRC, stuffer, CDR) *)
+    | XCHG       (* 0x0F: Simultaneous OUT + IN shift of cnt bits (1..16, 0=16; ser=0: parallel, ser=1: serial full-duplex stream at SERDIV) *)
+    | LOOP       (* 0x10: Hardware zero-overhead loop (count & len encode 1..16 with 0=16) *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
@@ -64,12 +61,9 @@ module Opcode = struct
     | LDI        -> 0x0B
     | ALU        -> 0x0C
     | BIT        -> 0x0D
-    | LD         -> 0x0E
-    | ST         -> 0x0F
-    | LINK       -> 0x10
-    | XCHG       -> 0x11
-    | LOOP       -> 0x12
-    | JTBL       -> 0x13
+    | LINK       -> 0x0E
+    | XCHG       -> 0x0F
+    | LOOP       -> 0x10
 
   let to_signal t = Signal.of_int ~width (to_int t)
 end
@@ -147,17 +141,15 @@ module Wait_mode = struct
   type t =
     | PIN1       (* 0x00: Wait on single pin srcA for pol (0=LOW, 1=HIGH, 2=RISE, 3=FALL) *)
     | PIN2       (* 0x01: Wait on 2-pin condition (pol: 0=I2C_START, 1=I2C_STOP, 2=USB_SE0, 3=USB_DIFF) *)
-    | MASK4      (* 0x02: Wait for 4-pin masked match: (pins[in_base+:4] & srcB) == srcA *)
-    | SYNC8      (* 0x03: Shift incoming bits into ISR until ISR[7:0] == {srcB, srcA} *)
-    | INTERNAL   (* 0x04: Internal wait (srcA[1:0]: 0=TIME, 1=EVT with auto-clear if pol[0]=1, 2=SER, 3=FIFO) *)
+    | SYNC8      (* 0x02: Shift incoming bits into ISR until ISR[7:0] == {srcB, srcA} *)
+    | INTERNAL   (* 0x03: Internal wait (srcA[1:0]: 0=TIME, 1=EVT with auto-clear if pol[0]=1, 2=SER, 3=FIFO) *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
     | PIN1       -> 0x00
     | PIN2       -> 0x01
-    | MASK4      -> 0x02
-    | SYNC8      -> 0x03
-    | INTERNAL   -> 0x04
+    | SYNC8      -> 0x02
+    | INTERNAL   -> 0x03
 
   let to_signal t = Signal.of_int ~width (to_int t)
 end
@@ -206,8 +198,6 @@ module Out_dst = struct
     | PC         (* 0x02: Shift cnt bits into low bits of PC *)
     | NULL       (* 0x03: Discard cnt bits from OSR *)
     | ISR        (* 0x04: Loopback cnt bits from OSR into ISR *)
-    | LFSR       (* 0x05: Stream bits from 32-bit LFSR/CRC generator (60 Mbps PRBS BERT mode) *)
-    | PIPE       (* 0x06: Zero-copy cut-through pipe into Lane (N+1) OSR *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
@@ -216,8 +206,6 @@ module Out_dst = struct
     | PC         -> 0x02
     | NULL       -> 0x03
     | ISR        -> 0x04
-    | LFSR       -> 0x05
-    | PIPE       -> 0x06
 
   let to_signal t = Signal.of_int ~width (to_int t)
 end
@@ -228,14 +216,12 @@ module Out_op = struct
     | NORMAL     (* 0x00: Normal shift *)
     | AUTOPULL   (* 0x01: Auto-pull next 16-bit word from TX FIFO when OSR empties *)
     | INVERT     (* 0x02: Bitwise invert driven pin values *)
-    | PULSE      (* 0x03: 1-clock (16.67 ns) glitch/crowbar pulse at TCMP then snap back *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
     | NORMAL     -> 0x00
     | AUTOPULL   -> 0x01
     | INVERT     -> 0x02
-    | PULSE      -> 0x03
 
   let to_signal t = Signal.of_int ~width (to_int t)
 end

@@ -2,7 +2,7 @@
 """
 ChronIO Single-Source-of-Truth ISA Code Generator (Step 2.2)
 Reads isa.yaml and generates:
-  1. hw/chronio_isa.ml     (OCaml types, constants & Hardcaml wire slicers)
+  1. hw/lib/chronio_isa.ml (OCaml types, constants & Hardcaml wire slicers)
   2. sw/chronio_isa.py     (Python ISA dictionaries & bit-field definitions)
   3. docs/ISA_REFERENCE.md (Auto-generated Markdown ISA reference manual)
 """
@@ -48,6 +48,8 @@ def parse_format_fields(fmt_str: str):
 
 
 def generate_ocaml(isa: dict) -> str:
+    num_lanes = isa.get("meta", {}).get("num_lanes", 4)
+    num_link_lanes = isa.get("meta", {}).get("num_link_lanes", 2)
     lines = [
         "(* ========================================================================== *)",
         "(* AUTO-GENERATED FROM isa.yaml BY scripts/gen_isa.py — DO NOT EDIT MANUALLY  *)",
@@ -55,10 +57,11 @@ def generate_ocaml(isa: dict) -> str:
         "open Base",
         "open Hardcaml",
         "",
-        "let instr_width = 32",
-        "let data_width  = 16",
-        "let pc_width    = 10",
-        "let num_lanes   = 4",
+        "let instr_width    = 32",
+        "let data_width     = 16",
+        "let pc_width       = 10",
+        f"let num_lanes      = {num_lanes}",
+        f"let num_link_lanes = {num_link_lanes}",
         "",
         "(* --- Common 32-Bit Instruction Word Bit Slices (Hardcaml Signal) --- *)",
         "module Slice = struct",
@@ -70,7 +73,6 @@ def generate_ocaml(isa: dict) -> str:
         "",
         "  (* Shared bit positions across OUT, IN, SET, XCHG *)",
         "  let at_bit  i = bit i 18",
-        "  let phase   i = select i 17 16",
         "  let cnt4    i = select i 11 8",
         "  let ser_bit i = bit i 5",
         "end",
@@ -167,6 +169,8 @@ def generate_ocaml(isa: dict) -> str:
 
 
 def generate_python(isa: dict) -> str:
+    num_lanes = isa.get("meta", {}).get("num_lanes", 4)
+    num_link_lanes = isa.get("meta", {}).get("num_link_lanes", 2)
     sfr_map = {
         "R0": 0x00, "R1": 0x01, "R2": 0x02, "R3": 0x03,
         "R4": 0x04, "R5": 0x05, "R6": 0x06, "R7": 0x07,
@@ -198,7 +202,8 @@ AUTO-GENERATED FROM isa.yaml BY scripts/gen_isa.py — DO NOT EDIT MANUALLY
 INSTR_WIDTH = 32
 DATA_WIDTH = 16
 PC_WIDTH = 10
-NUM_LANES = 4
+NUM_LANES = {num_lanes}
+NUM_LINK_LANES = {num_link_lanes}
 
 OPCODES = {opcodes!r}
 OPCODE_NAMES = {{v: k for k, v in OPCODES.items()}}
@@ -217,6 +222,7 @@ LINK_OPS = {link_ops!r}
 ALU_OPS = {alu_ops!r}
 HOST_SPI_CMDS = {host_spi_cmds!r}
 SFRS = {sfr_map!r}
+LINK_SFRS = ('CRCL', 'CRCH', 'POLYL', 'POLYH', 'SERDIV', 'SERCFG', 'LCCFG', 'CRCCHK')
 
 
 def encode_cnt4(n: int) -> int:
@@ -246,6 +252,7 @@ def unpack_instr(word: int) -> dict:
 
 
 def generate_markdown(isa: dict) -> str:
+    max_op = max(v["val"] for v in norm_dict(isa["opcodes"]).values())
     lines = [
         f"# {isa['meta']['name']} v{isa['meta']['version']} — ISA Reference Manual",
         "",
@@ -260,7 +267,7 @@ def generate_markdown(isa: dict) -> str:
         "   5b      5b      3b                   19b",
         "```",
         "",
-        "## 2. Opcode Table (`0x00` – `0x13`)",
+        f"## 2. Opcode Table (`0x00` – `0x{max_op:02X}`)",
         "| Hex | Mnemonic | Operand Format `[18:0]` | Description |",
         "|---|---|---|---|",
     ]
@@ -293,6 +300,17 @@ def generate_markdown(isa: dict) -> str:
     ])
     for k, info in norm_dict(isa["alu_ops"]).items():
         lines.append(f"| `0x{info['val']:01X}` | **{k}** | {info.get('desc', '')} |")
+
+    if "deterministic_fallbacks" in isa:
+        lines.extend([
+            "",
+            "## 6. Deterministic Fallbacks & Non-Link Lanes",
+            "| Category | Rule | Behavior |",
+            "|---|---|---|",
+        ])
+        for cat, rules in norm_dict(isa["deterministic_fallbacks"]).items():
+            for rule, desc in norm_dict(rules).items():
+                lines.append(f"| `{cat}` | **{rule}** | {desc} |")
 
     return "\n".join(lines) + "\n"
 
