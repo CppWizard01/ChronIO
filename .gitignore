@@ -31,3 +31,15 @@ test/sim_build/
 test/__pycache__/
 test/results.xml
 test/gate_level_netlist.v
+
+# Build & simulation artifacts
+build/
+_build/
+sim_build/
+results.xml
+*.vcd
+*.fst
+
+# Python / pytest caches
+__pycache__/
+.pytest_cache/
