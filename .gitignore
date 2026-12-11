@@ -43,3 +43,6 @@ results.xml
 # Python / pytest caches
 __pycache__/
 .pytest_cache/
+
+# Local SystemVerilog drafts
+sv_drafts/
