@@ -211,6 +211,7 @@ class Lane:
         self.nrzi_tx = 1
         self.nrzi_rx = 1
         self.cdr_phase = 0
+        self.stuff_stall = False
 
     # --- Pin Config & Link Helpers ---
     def _out_base(self) -> int:     return self.pincfg0 & 0xF
@@ -434,7 +435,6 @@ class Lane:
             "div_cnt": max(1, self._link_val("SERDIV")),
             "half": 0,
             "tx_hold": None,
-            "stuff_stall": False,
         }
 
     def _ser_step_bit(self, cfg: dict) -> None:
@@ -468,9 +468,9 @@ class Lane:
             cfg["rem"] -= 1
         else:
             # Handle bit-stuffing insertion on TX when payload threshold is reached
-            if do_tx and stuff_en and cfg["stuff_stall"]:
+            if do_tx and stuff_en and self.stuff_stall:
                 stuffed = (self.tx_last_bit ^ 1) if stuff_can else 0
-                cfg["stuff_stall"] = False
+                self.stuff_stall = False
                 self.tx_ones = 0
                 self.tx_last_bit = stuffed
                 line = (self.nrzi_tx ^ (1 if stuffed == 0 else 0)) if lc_mode == 1 else stuffed
@@ -489,10 +489,10 @@ class Lane:
                 if stuff_en:
                     if stuff_can:
                         self.tx_ones = (self.tx_ones + 1) if tx_bit == self.tx_last_bit else 1
-                        cfg["stuff_stall"] = self.tx_ones >= 5
+                        self.stuff_stall = self.tx_ones >= 5
                     else:
                         self.tx_ones = (self.tx_ones + 1) if tx_bit == 1 else 0
-                        cfg["stuff_stall"] = self.tx_ones >= 6
+                        self.stuff_stall = self.tx_ones >= 6
                     self.tx_last_bit = tx_bit
                 if lc_mode == 1:  # NRZI: 0 toggles, 1 holds
                     if tx_bit == 0:
@@ -888,6 +888,7 @@ class Lane:
                         self.tx_ones = self.rx_ones = 0
                         self.tx_last_bit = self.rx_last_bit = 1
                         self.nrzi_tx = self.nrzi_rx = 1
+                        self.stuff_stall = False
                     case "CDR_RST":
                         self.cdr_phase = 0
                 return False, None

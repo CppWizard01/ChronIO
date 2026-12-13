@@ -5,9 +5,10 @@ open Always
 
 module I = struct
   type 'a t = {
-    clk       : 'a;
-    rst       : 'a;
-    msb_first : 'a;
+    clk           : 'a;
+    rst           : 'a;
+    msb_first     : 'a;
+    isr_msb_first : 'a;
 
     osr_load      : 'a;
     osr_shift     : 'a;
@@ -64,21 +65,21 @@ let create (i : _ I.t) : _ O.t =
   let osr_src     = mux2 i.osr_load i.osr_load_data osr.value in
   let osr_cnt_src = mux2 i.osr_load (zero 5) osr_cnt.value in
 
-  let shift_dir x =
-    let x_in    = mux2 i.msb_first (reverse x) x in
+  let shift_dir ~msb_en x =
+    let x_in    = mux2 msb_en (reverse x) x in
     let shifted = mux2 shift16 (zero 16) (log_shift srl x_in shift_amt) in
-    mux2 i.msb_first (reverse shifted) shifted
+    mux2 msb_en (reverse shifted) shifted
   in
 
   let osr_out_lsb  = osr_src &: mask in
   let osr_out_msb  = mux2 shift16 osr_src (log_shift srl osr_src inv_shift) in
   let osr_out_data = mux2 i.msb_first osr_out_msb osr_out_lsb in
-  let osr_next     = shift_dir osr_src in
+  let osr_next     = shift_dir ~msb_en:i.msb_first osr_src in
 
   let isr_bits      = i.isr_in_data &: mask in
-  let isr_shifted   = shift_dir isr.value in
+  let isr_shifted   = shift_dir ~msb_en:i.isr_msb_first isr.value in
   let isr_in_align  = mux2 shift16 isr_bits (log_shift sll isr_bits inv_shift) in
-  let isr_next      = isr_shifted |: mux2 i.msb_first isr_bits isr_in_align in
+  let isr_next      = isr_shifted |: mux2 i.isr_msb_first isr_bits isr_in_align in
   let isr_cnt_next  = sat_add5 isr_cnt.value i.cnt5 in
   let isr_next_full = msb isr_cnt_next in
 

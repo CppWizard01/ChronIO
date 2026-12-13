@@ -62,12 +62,12 @@ async def _check_branch(
     exp_dec_y = int(bool(is_jmp) and cond == Y_DEC)
 
     act_taken = int(dut.taken.value)
-    act_dec_x = int(dut.dec_x.value)
-    act_dec_y = int(dut.dec_y.value)
+    act_decr_x = int(dut.decr_x.value)
+    act_decr_y = int(dut.decr_y.value)
 
-    assert (act_taken, act_dec_x, act_dec_y) == (exp_taken, exp_dec_x, exp_dec_y), (
+    assert (act_taken, act_decr_x, act_decr_y) == (exp_taken, exp_dec_x, exp_dec_y), (
         f"{label} cond={COND_NAMES[cond]} jmp={is_jmp} link={has_link} | "
-        f"Expected {(exp_taken, exp_dec_x, exp_dec_y)}, got {(act_taken, act_dec_x, act_dec_y)}"
+        f"Expected {(exp_taken, exp_dec_x, exp_dec_y)}, got {(act_taken, act_decr_x, act_decr_y)}"
     )
 
 

@@ -11,15 +11,15 @@ module I = struct
     pins_in   : 'a [@bits 16];
     pins_prev : 'a [@bits 16];
 
-    h_imem_we   : 'a;
-    h_imem_re   : 'a;
-    h_imem_addr : 'a [@bits 10];
-    h_imem_din  : 'a [@bits 32];
+    host_imem_we      : 'a;
+    host_imem_re      : 'a;
+    host_imem_addr    : 'a [@bits 10];
+    host_imem_wr_data : 'a [@bits 32];
 
-    h_tx_we     : 'a;
-    h_rx_re     : 'a;
-    h_fifo_lane : 'a [@bits 2];
-    h_tx_din    : 'a [@bits 16];
+    host_tx_we     : 'a;
+    host_rx_re     : 'a;
+    host_fifo_lane : 'a [@bits 2];
+    host_tx_data   : 'a [@bits 16];
 
     cfg_lane    : 'a [@bits 2];
     cfg_en_we   : 'a;
@@ -28,6 +28,8 @@ module I = struct
     cfg_halt    : 'a;
     cfg_pc_we   : 'a;
     cfg_pc      : 'a [@bits 10];
+
+    host_irq_clr : 'a;
   } [@@deriving hardcaml]
 end
 
@@ -36,14 +38,15 @@ module O = struct
     lane_out : 'a list [@length 4] [@bits 16];
     lane_dir : 'a list [@length 4] [@bits 16];
 
-    h_imem_dout : 'a [@bits 32];
+    host_imem_rd_data : 'a [@bits 32];
 
-    h_rx_dout : 'a [@bits 16];
-    rx_rdy    : 'a [@bits 4];
-    tx_rdy    : 'a [@bits 4];
+    host_rx_data : 'a [@bits 16];
+    rx_rdy       : 'a [@bits 4];
+    tx_rdy       : 'a [@bits 4];
 
-    lane_en  : 'a [@bits 4];
-    lane_hlt : 'a [@bits 4];
+    lane_en   : 'a [@bits 4];
+    lane_halt : 'a [@bits 4];
+    host_irq  : 'a;
   } [@@deriving hardcaml]
 end
 
@@ -66,123 +69,171 @@ let create (i : _ I.t) : _ O.t =
   let spec        = Reg_spec.create ~clock:i.clk ~clear:i.rst () in
   let spec_no_rst = Reg_spec.create ~clock:i.clk () in
 
-  (* 4-stage barrel slot counter *)
-  let slot = Variable.reg spec ~width:2 in
-  let s0_lane = slot.value in
-  let s2_lane = slot.value -:. 2 in
-  let s3_lane = slot.value -:. 3 in
+  let lane_slot = Variable.reg spec ~width:2 in
+  let f1_lane   = lane_slot.value in
+  let id_lane   = lane_slot.value -:. 2 in
+  let ex_lane   = lane_slot.value -:. 3 in
 
-  (* Per-lane pin/config & blocking-.AT state *)
-  let pin_out = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
-  let pin_dir = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
-  let pincfg0 = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
-  let pincfg1 = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
-  let at_wait = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:1) in
-  let at_rdy  = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:1) in
+  let pin_out   = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
+  let pin_dir   = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
+  let pincfg0   = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
+  let pincfg1   = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
+  let at_parked = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:1) in
+  let at_replay = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:1) in
+  let host_irq  = Variable.reg spec ~width:1 in
 
-  (* Saved context for blocking IN.AT / XCHG.AT while parked *)
-  let at_delay   = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:5) in
-  let at_sideset = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:3) in
-  let at_cnt5    = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:5) in
-  let at_in_src  = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:4) in
-  let at_io_op   = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:2) in
-  let at_is_xchg = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:1) in
+  let park_delay   = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:5) in
+  let park_sideset = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:3) in
+  let park_cnt     = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:5) in
+  let park_in_src  = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:4) in
+  let park_io_op   = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:2) in
+  let park_is_xchg = Array.init 4 ~f:(fun _ -> Variable.reg spec_no_rst ~width:1) in
 
-  (* Forward-declared feedback wires resolved in S2/S3 *)
-  let evt_set_en_w   = wire 1 in
-  let evt_clr_en_w   = wire 1 in
-  let evt_idx_w      = wire 3 in
-  let evt_mov_we_w   = wire 1 in
-  let evt_mov_data_w = wire 8 in
+  let at_ser_pend = Array.init 2 ~f:(fun _ -> Variable.reg spec ~width:1) in
+  let at_ser_tx   = Array.init 2 ~f:(fun _ -> Variable.reg spec_no_rst ~width:1) in
+  let at_ser_rx   = Array.init 2 ~f:(fun _ -> Variable.reg spec_no_rst ~width:1) in
+  let at_ser_cnt  = Array.init 2 ~f:(fun _ -> Variable.reg spec_no_rst ~width:5) in
+  let at_ser_op   = Array.init 2 ~f:(fun _ -> Variable.reg spec_no_rst ~width:2) in
 
-  let tbase =
+  let event_set_en_w   = wire 1 in
+  let event_clr_en_w   = wire 1 in
+  let event_clr_mask_w = wire 8 in
+  let event_idx_w      = wire 3 in
+  let event_we_w       = wire 1 in
+  let event_data_w     = wire 8 in
+
+  let timebase =
     Timebase.Global.create
       { Timebase.Global.I.
-        clk     = i.clk;
-        rst     = i.rst;
-        evt_set = evt_set_en_w;
-        evt_clr = evt_clr_en_w;
-        evt_idx = evt_idx_w;
-        evt_we  = evt_mov_we_w;
-        evt_din = evt_mov_data_w;
+        clk          = i.clk;
+        rst          = i.rst;
+        evt_set      = event_set_en_w;
+        evt_clr      = event_clr_en_w;
+        evt_clr_mask = event_clr_mask_w;
+        evt_idx      = event_idx_w;
+        evt_we       = event_we_w;
+        evt_din      = event_data_w;
       }
   in
 
-  (* Shared S3->per-lane feedback wires *)
-  let ctx_exec_en_w     = Array.init 4 ~f:(fun _ -> wire 1) in
-  let ctx_is_branch_w   = wire 1 in
-  let ctx_branch_tgt_w  = wire 10 in
-  let ctx_is_call_w     = wire 1 in
-  let ctx_call_tgt_w    = wire 10 in
-  let ctx_is_ret_w      = wire 1 in
-  let ctx_is_halt_w     = wire 1 in
-  let ctx_delay_val_w   = wire 5 in
-  let ctx_loop_setup_w  = wire 1 in
-  let ctx_loop_len_w    = wire 10 in
-  let ctx_loop_cnt_w    = wire 16 in
-  let ctx_z_we_w        = wire 1 in
-  let ctx_z_in_w        = wire 1 in
-  let ctx_c_we_w        = wire 1 in
-  let ctx_c_in_w        = wire 1 in
-  let ctx_t_we_w        = Array.init 4 ~f:(fun _ -> wire 1) in
-  let ctx_t_in_w        = Array.init 4 ~f:(fun _ -> wire 1) in
-  let ctx_late_set_w    = Array.init 4 ~f:(fun _ -> wire 1) in
+  let ctx_commit_w    = Array.init 4 ~f:(fun _ -> wire 1) in
+  let ctx_branch_w    = wire 1 in
+  let ctx_branch_pc_w = wire 10 in
+  let ctx_call_w      = wire 1 in
+  let ctx_call_pc_w   = wire 10 in
+  let ctx_ret_w       = wire 1 in
+  let ctx_halt_w      = wire 1 in
+  let ctx_delay_w     = wire 5 in
+  let ctx_loop_we_w   = wire 1 in
+  let ctx_loop_len_w  = wire 10 in
+  let ctx_loop_cnt_w  = wire 16 in
+  let ctx_z_we_w      = wire 1 in
+  let ctx_z_in_w      = wire 1 in
+  let ctx_c_we_w      = wire 1 in
+  let ctx_c_in_w      = wire 1 in
+  let ctx_t_we_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let ctx_t_in_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let ctx_late_set_w  = Array.init 4 ~f:(fun _ -> wire 1) in
 
-  let tx_push_w     = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tx_pop_w      = Array.init 4 ~f:(fun _ -> wire 1) in
-  let rx_push_w     = Array.init 4 ~f:(fun _ -> wire 1) in
-  let rx_push_dat_w = Array.init 4 ~f:(fun _ -> wire 16) in
-  let rx_pop_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tx_push_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tx_pop_w       = Array.init 4 ~f:(fun _ -> wire 1) in
+  let rx_push_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let rx_push_data_w = Array.init 4 ~f:(fun _ -> wire 16) in
+  let rx_pop_w       = Array.init 4 ~f:(fun _ -> wire 1) in
 
-  let sh_osr_load_w   = Array.init 4 ~f:(fun _ -> wire 1) in
-  let sh_osr_shift_w  = Array.init 4 ~f:(fun _ -> wire 1) in
-  let sh_osr_din_w    = Array.init 4 ~f:(fun _ -> wire 16) in
-  let sh_isr_load_w   = Array.init 4 ~f:(fun _ -> wire 1) in
-  let sh_isr_clr_w    = Array.init 4 ~f:(fun _ -> wire 1) in
-  let sh_isr_shift_w  = Array.init 4 ~f:(fun _ -> wire 1) in
-  let sh_isr_ldat_w   = Array.init 4 ~f:(fun _ -> wire 16) in
-  let sh_isr_idat_w   = Array.init 4 ~f:(fun _ -> wire 16) in
-  let sh_cnt5_w       = Array.init 4 ~f:(fun _ -> wire 5) in
+  let osr_msb_first_w = Array.init 4 ~f:(fun _ -> wire 1) in
+  let isr_msb_first_w = Array.init 4 ~f:(fun _ -> wire 1) in
+  let osr_load_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let osr_shift_w     = Array.init 4 ~f:(fun _ -> wire 1) in
+  let osr_load_data_w = Array.init 4 ~f:(fun _ -> wire 16) in
+  let isr_load_w      = Array.init 4 ~f:(fun _ -> wire 1) in
+  let isr_clear_w     = Array.init 4 ~f:(fun _ -> wire 1) in
+  let isr_shift_w     = Array.init 4 ~f:(fun _ -> wire 1) in
+  let isr_load_data_w = Array.init 4 ~f:(fun _ -> wire 16) in
+  let isr_in_data_w   = Array.init 4 ~f:(fun _ -> wire 16) in
+  let shift_cnt_w     = Array.init 4 ~f:(fun _ -> wire 5) in
 
-  let tb_arm_w        = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tb_arm_blk_w    = wire 1 in
-  let tb_arm_dir_w    = wire 1 in
-  let tb_arm_mask_w   = wire 16 in
-  let tb_arm_val_w    = wire 16 in
-  let tb_tcmp_we_w    = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tb_tcmp_din_w   = wire 16 in
-  let tb_sync_en_w    = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tb_sync_off_w   = wire 15 in
-  let tb_wsync_w      = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tb_tstamp_we_w  = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tb_tper_we_w    = Array.init 4 ~f:(fun _ -> wire 1) in
-  let tb_tper_din_w   = wire 16 in
+  let tport_arm_w         = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tport_blocking_w    = wire 1 in
+  let tport_dir_w         = wire 1 in
+  let tport_mask_w        = wire 16 in
+  let tport_val_w         = wire 16 in
+  let tport_tcmp_we_w     = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tport_tcmp_data_w   = wire 16 in
+  let tport_sync_en_w     = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tport_sync_offset_w = wire 15 in
+  let tport_sync_tcmp_w   = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tport_tstamp_we_w   = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tport_tper_we_w     = Array.init 4 ~f:(fun _ -> wire 1) in
+  let tport_tper_data_w   = wire 16 in
 
-  (* Instantiate 4 per-lane contexts, FIFOs, shifters, and timed ports *)
+  let wait_active_w    = Array.init 4 ~f:(fun _ -> wire 1) in
+  let wait_arm_w       = Array.init 4 ~f:(fun _ -> wire 1) in
+  let wait_mode_w      = wire 2 in
+  let wait_pol_w       = wire 2 in
+  let wait_src_a_w     = wire 4 in
+  let wait_src_b_w     = wire 4 in
+  let wait_tmo_en_w    = wire 1 in
+  let wait_sync_tcmp_w = wire 1 in
+  let wait_tmo_we_w    = Array.init 4 ~f:(fun _ -> wire 1) in
+  let wait_tmo_din_w   = wire 16 in
+  let wait_serdiv_w    = Array.init 4 ~f:(fun _ -> wire 16) in
+  let wait_ser_busy_w  = Array.init 4 ~f:(fun _ -> wire 1) in
+
+  let sfr_din_w         = wire 16 in
+  let crc_feed_en_w     = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_feed_data_w   = Array.init 2 ~f:(fun _ -> wire 16) in
+  let crc_feed_cnt_w    = Array.init 2 ~f:(fun _ -> wire 5) in
+  let crc_crcl_we_w     = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_crch_we_w     = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_polyl_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_polyh_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_crcchk_we_w   = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_rst_en_w      = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_rst_zero_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_chk_en_w      = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_eth_mode_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+
+  let ser_serdiv_we_w   = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_sercfg_we_w   = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_lccfg_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_start_w       = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_start_tx_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_start_rx_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_start_cnt_w   = Array.init 2 ~f:(fun _ -> wire 5) in
+  let ser_start_op_w    = Array.init 2 ~f:(fun _ -> wire 2) in
+  let ser_stuff_rst_w   = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_cdr_rst_w     = Array.init 2 ~f:(fun _ -> wire 1) in
+  let ser_osr_bit_w     = Array.init 2 ~f:(fun _ -> wire 1) in
+
+  let lane_blocked l =
+    at_parked.(l).value |: wait_active_w.(l) |: at_replay.(l).value
+  in
+
   let ctxs =
     Array.init 4 ~f:(fun l ->
-      let is_hl = lane_match i.cfg_lane l in
+      let is_cfg_lane = lane_match i.cfg_lane l in
       Ctx.create
         { Ctx.I.
           clk         = i.clk;
           rst         = i.rst;
-          slot_en     = lane_match s0_lane l &: ~:(at_wait.(l).value |: at_rdy.(l).value);
-          commit      = ctx_exec_en_w.(l);
-          cfg_en_we   = i.cfg_en_we &: is_hl;
+          slot_en     = lane_match f1_lane l &: ~:(lane_blocked l);
+          commit      = ctx_commit_w.(l);
+          cfg_en_we   = i.cfg_en_we &: is_cfg_lane;
           cfg_en      = i.cfg_en;
-          cfg_halt_we = i.cfg_halt_we &: is_hl;
+          cfg_halt_we = i.cfg_halt_we &: is_cfg_lane;
           cfg_halt    = i.cfg_halt;
-          cfg_pc_we   = i.cfg_pc_we &: is_hl;
+          cfg_pc_we   = i.cfg_pc_we &: is_cfg_lane;
           cfg_pc      = i.cfg_pc;
-          br_en       = ctx_is_branch_w;
-          br_pc       = ctx_branch_tgt_w;
-          call_en     = ctx_is_call_w;
-          call_pc     = ctx_call_tgt_w;
-          ret_en      = ctx_is_ret_w;
-          halt_en     = ctx_is_halt_w;
+          br_en       = ctx_branch_w;
+          br_pc       = ctx_branch_pc_w;
+          call_en     = ctx_call_w;
+          call_pc     = ctx_call_pc_w;
+          ret_en      = ctx_ret_w;
+          halt_en     = ctx_halt_w;
           dly_we      = vdd;
-          dly_din     = ctx_delay_val_w;
-          loop_we     = ctx_loop_setup_w;
+          dly_din     = ctx_delay_w;
+          loop_we     = ctx_loop_we_w;
           loop_len    = ctx_loop_len_w;
           loop_cnt    = ctx_loop_cnt_w;
           z_we        = ctx_z_we_w;
@@ -203,7 +254,7 @@ let create (i : _ I.t) : _ O.t =
           clk     = i.clk;
           rst     = i.rst;
           push    = tx_push_w.(l);
-          wr_data = i.h_tx_din;
+          wr_data = i.host_tx_data;
           pop     = tx_pop_w.(l);
         })
   in
@@ -215,7 +266,7 @@ let create (i : _ I.t) : _ O.t =
           clk     = i.clk;
           rst     = i.rst;
           push    = rx_push_w.(l);
-          wr_data = rx_push_dat_w.(l);
+          wr_data = rx_push_data_w.(l);
           pop     = rx_pop_w.(l);
         })
   in
@@ -226,16 +277,17 @@ let create (i : _ I.t) : _ O.t =
         { Shift.I.
           clk           = i.clk;
           rst           = i.rst;
-          msb_first     = gnd;  (* Wave 1 default LSB-first; SERCFG[2] wired in Wave 2 *)
-          osr_load      = sh_osr_load_w.(l);
-          osr_shift     = sh_osr_shift_w.(l);
-          osr_load_data = sh_osr_din_w.(l);
-          isr_load      = sh_isr_load_w.(l);
-          isr_clear     = sh_isr_clr_w.(l);
-          isr_shift     = sh_isr_shift_w.(l);
-          isr_load_data = sh_isr_ldat_w.(l);
-          isr_in_data   = sh_isr_idat_w.(l);
-          cnt5          = sh_cnt5_w.(l);
+          msb_first     = osr_msb_first_w.(l);
+          isr_msb_first = isr_msb_first_w.(l);
+          osr_load      = osr_load_w.(l);
+          osr_shift     = osr_shift_w.(l);
+          osr_load_data = osr_load_data_w.(l);
+          isr_load      = isr_load_w.(l);
+          isr_clear     = isr_clear_w.(l);
+          isr_shift     = isr_shift_w.(l);
+          isr_load_data = isr_load_data_w.(l);
+          isr_in_data   = isr_in_data_w.(l);
+          cnt5          = shift_cnt_w.(l);
         })
   in
 
@@ -245,556 +297,777 @@ let create (i : _ I.t) : _ O.t =
         { Timebase.Port.I.
           clk         = i.clk;
           rst         = i.rst;
-          time        = tbase.time;
-          req         = tb_arm_w.(l);
-          req_blk     = tb_arm_blk_w;
-          req_dir     = tb_arm_dir_w;
-          req_mask    = tb_arm_mask_w;
-          req_val     = tb_arm_val_w;
-          tcmp_we     = tb_tcmp_we_w.(l);
-          tcmp_din    = tb_tcmp_din_w;
-          sync_en     = tb_sync_en_w.(l);
-          sync_offset = tb_sync_off_w;
-          sync_tcmp   = tb_wsync_w.(l);
-          tstamp_we   = tb_tstamp_we_w.(l);
-          tstamp_din  = tbase.time;
-          tper_we     = tb_tper_we_w.(l);
-          tper_din    = tb_tper_din_w;
+          time        = timebase.time;
+          req         = tport_arm_w.(l);
+          req_blk     = tport_blocking_w;
+          req_dir     = tport_dir_w;
+          req_mask    = tport_mask_w;
+          req_val     = tport_val_w;
+          tcmp_we     = tport_tcmp_we_w.(l);
+          tcmp_din    = tport_tcmp_data_w;
+          sync_en     = tport_sync_en_w.(l);
+          sync_offset = tport_sync_offset_w;
+          sync_tcmp   = tport_sync_tcmp_w.(l);
+          tstamp_we   = tport_tstamp_we_w.(l);
+          tstamp_din  = timebase.time;
+          tper_we     = tport_tper_we_w.(l);
+          tper_din    = tport_tper_data_w;
         })
   in
 
-  (* --- Stage 0: Lane Select & IMEM Fetch --- *)
-  let host_imem_busy = i.h_imem_we |: i.h_imem_re in
-  let s0_rdy         = mux s0_lane (List.init 4 ~f:(fun l -> ctxs.(l).rdy)) in
-  let s0_wait        =
-    mux s0_lane (List.init 4 ~f:(fun l -> at_wait.(l).value |: at_rdy.(l).value))
+  let waits =
+    Array.init 4 ~f:(fun l ->
+      Wait.create
+        { Wait.I.
+          clk       = i.clk;
+          rst       = i.rst;
+          slot_en   = lane_match ex_lane l;
+          arm       = wait_arm_w.(l);
+          mode      = wait_mode_w;
+          pol       = wait_pol_w;
+          src_a     = wait_src_a_w;
+          src_b     = wait_src_b_w;
+          tmo_en    = wait_tmo_en_w;
+          sync_tcmp = wait_sync_tcmp_w;
+          tmo_we    = wait_tmo_we_w.(l);
+          tmo_din   = wait_tmo_din_w;
+          in_base   = select pincfg0.(l).value 7 4;
+          serdiv    = wait_serdiv_w.(l);
+          pins_in   = i.pins_in;
+          pins_prev = i.pins_prev;
+          evt       = timebase.evt;
+          isr_lo    = select shifters.(l).isr 7 0;
+          at_due    = tports.(l).at_due;
+          ser_busy  = wait_ser_busy_w.(l);
+          tx_empty  = tx_fifos.(l).empty;
+          rx_full   = rx_fifos.(l).full;
+        })
   in
-  let s0_vld         = ~:host_imem_busy &: s0_rdy &: ~:s0_wait in
-  let s0_pc          = mux s0_lane (List.init 4 ~f:(fun l -> ctxs.(l).pc)) in
+
+  let crcs =
+    Array.init 2 ~f:(fun l ->
+      Crc.create
+        { Crc.I.
+          clk       = i.clk;
+          rst       = i.rst;
+          feed_en   = crc_feed_en_w.(l);
+          feed_data = crc_feed_data_w.(l);
+          feed_cnt  = crc_feed_cnt_w.(l);
+          crcl_we   = crc_crcl_we_w.(l);
+          crch_we   = crc_crch_we_w.(l);
+          polyl_we  = crc_polyl_we_w.(l);
+          polyh_we  = crc_polyh_we_w.(l);
+          crcchk_we = crc_crcchk_we_w.(l);
+          sfr_din   = sfr_din_w;
+          rst_en    = crc_rst_en_w.(l);
+          rst_zero  = crc_rst_zero_w.(l);
+          chk_en    = crc_chk_en_w.(l);
+          eth_mode  = crc_eth_mode_w.(l);
+        })
+  in
+
+  let sers =
+    Array.init 2 ~f:(fun l ->
+      Ser.create
+        { Ser.I.
+          clk           = i.clk;
+          rst           = i.rst;
+          serdiv_we     = ser_serdiv_we_w.(l);
+          sercfg_we     = ser_sercfg_we_w.(l);
+          lccfg_we      = ser_lccfg_we_w.(l);
+          sfr_din       = sfr_din_w;
+          start         = ser_start_w.(l);
+          start_tx      = ser_start_tx_w.(l);
+          start_rx      = ser_start_rx_w.(l);
+          start_cnt     = ser_start_cnt_w.(l);
+          start_op      = ser_start_op_w.(l);
+          stuff_rst     = ser_stuff_rst_w.(l);
+          cdr_rst       = ser_cdr_rst_w.(l);
+          in_base       = select pincfg0.(l).value 7 4;
+          pins_in       = i.pins_in;
+          pins_prev     = i.pins_prev;
+          osr_bit       = ser_osr_bit_w.(l);
+          osr_empty     = shifters.(l).osr_empty;
+          tx_empty      = tx_fifos.(l).empty;
+          isr_next_full = shifters.(l).isr_next_full;
+          rx_full       = rx_fifos.(l).full;
+        })
+  in
+
+  Array.iteri (Array.init 4 ~f:Fn.id) ~f:(fun l _ ->
+    let link_msb = if l < 2 then sers.(l).msb_first else gnd in
+    wait_active_w.(l)   <== waits.(l).active;
+    wait_serdiv_w.(l)   <== (if l < 2 then sers.(l).serdiv else zero 16);
+    wait_ser_busy_w.(l) <== (if l < 2 then sers.(l).busy else gnd);
+    osr_msb_first_w.(l) <== link_msb;
+    isr_msb_first_w.(l) <== (link_msb |: waits.(l).sync8_shift));
+
+  Array.iteri (Array.init 2 ~f:Fn.id) ~f:(fun l _ ->
+    let ser_osr_src = mux2 sers.(l).tx_pull tx_fifos.(l).rd_data shifters.(l).osr in
+    crc_eth_mode_w.(l) <== sers.(l).eth_crc;
+    ser_osr_bit_w.(l)  <== mux2 sers.(l).msb_first (bit ser_osr_src 15) (bit ser_osr_src 0));
+
+  let host_imem_busy = i.host_imem_we |: i.host_imem_re in
+  let f1_ready       = mux f1_lane (List.init 4 ~f:(fun l -> ctxs.(l).rdy)) in
+  let f1_blocked     = mux f1_lane (List.init 4 ~f:lane_blocked) in
+  let f1_valid       = ~:host_imem_busy &: f1_ready &: ~:f1_blocked in
+  let f1_pc          = mux f1_lane (List.init 4 ~f:(fun l -> ctxs.(l).pc)) in
 
   let imem =
     Sram.create
       { Sram.I.
         clk     = i.clk;
         rst     = i.rst;
-        en      = host_imem_busy |: s0_vld;
-        wr_en   = i.h_imem_we;
-        addr    = mux2 host_imem_busy i.h_imem_addr s0_pc;
-        wr_data = i.h_imem_din;
+        en      = host_imem_busy |: f1_valid;
+        wr_en   = i.host_imem_we;
+        addr    = mux2 host_imem_busy i.host_imem_addr f1_pc;
+        wr_data = i.host_imem_wr_data;
       }
   in
 
-  (* --- Stage 1 -> Stage 2 Pipeline Registers --- *)
-  let s1_valid = Variable.reg spec ~width:1 in
-  let s2_valid = Variable.reg spec ~width:1 in
-  let s2_ir    = Variable.reg spec_no_rst ~width:32 in
+  let f2_valid = Variable.reg spec ~width:1 in
+  let id_valid = Variable.reg spec ~width:1 in
+  let id_instr = Variable.reg spec_no_rst ~width:32 in
 
-  (* --- Stage 2: Decode, Regfile Read, Branch Eval & SFR Mux --- *)
-  let dec =
+  let id_has_link = ~:(bit id_lane 1) in
+
+  let decoder =
     Decode.create
       { Decode.I.
-        instr    = s2_ir.value;
-        has_link = ~:(bit s2_lane 1);
+        instr    = id_instr.value;
+        has_link = id_has_link;
       }
   in
 
-  let rf_wr_en_w   = wire 1 in
-  let rf_wr_addr_w = wire 3 in
-  let rf_wr_data_w = wire 16 in
+  let wb_en_w   = wire 1 in
+  let wb_addr_w = wire 3 in
+  let wb_data_w = wire 16 in
 
-  let rf =
+  let regfile =
     Regfile.create
       { Regfile.I.
         clk     = i.clk;
         rst     = i.rst;
-        rd_lane = s2_lane;
-        rs_addr = dec.rs_gpr;
-        rt_addr = dec.rt_gpr;
-        wr_en   = rf_wr_en_w;
-        wr_lane = s3_lane;
-        wr_addr = rf_wr_addr_w;
-        wr_data = rf_wr_data_w;
+        rd_lane = id_lane;
+        rs_addr = decoder.rs_idx;
+        rt_addr = decoder.rt_idx;
+        wr_en   = wb_en_w;
+        wr_lane = ex_lane;
+        wr_addr = wb_addr_w;
+        wr_data = wb_data_w;
       }
   in
 
-  let s2_z        = mux s2_lane (List.init 4 ~f:(fun l -> ctxs.(l).z)) in
-  let s2_c        = mux s2_lane (List.init 4 ~f:(fun l -> ctxs.(l).c)) in
-  let s2_t        = mux s2_lane (List.init 4 ~f:(fun l -> ctxs.(l).t)) in
-  let s2_late     = mux s2_lane (List.init 4 ~f:(fun l -> ctxs.(l).late)) in
-  let s2_osr      = mux s2_lane (List.init 4 ~f:(fun l -> shifters.(l).osr)) in
-  let s2_isr      = mux s2_lane (List.init 4 ~f:(fun l -> shifters.(l).isr)) in
-  let s2_osr_emp  = mux s2_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_empty)) in
-  let s2_rx_full  = mux s2_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).full)) in
-  let s2_tx_emp   = mux s2_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).empty)) in
-  let s2_tx_lvl   = mux s2_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).level)) in
-  let s2_rx_lvl   = mux s2_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).level)) in
-  let s2_tx_head  = mux s2_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).rd_data)) in
-  let s2_pindir   = mux s2_lane (List.init 4 ~f:(fun l -> pin_dir.(l).value)) in
-  let s2_tcmp     = mux s2_lane (List.init 4 ~f:(fun l -> tports.(l).tcmp)) in
-  let s2_tstamp   = mux s2_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
-  let s2_tper     = mux s2_lane (List.init 4 ~f:(fun l -> tports.(l).tper)) in
-  let s2_pincfg0  = mux s2_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
-  let s2_pincfg1  = mux s2_lane (List.init 4 ~f:(fun l -> pincfg1.(l).value)) in
+  let id_z         = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).z)) in
+  let id_c         = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).c)) in
+  let id_t         = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).t)) in
+  let id_late      = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).late)) in
+  let id_osr       = mux id_lane (List.init 4 ~f:(fun l -> shifters.(l).osr)) in
+  let id_isr       = mux id_lane (List.init 4 ~f:(fun l -> shifters.(l).isr)) in
+  let id_osr_empty = mux id_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_empty)) in
+  let id_rx_full   = mux id_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).full)) in
+  let id_tx_empty  = mux id_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).empty)) in
+  let id_tx_level  = mux id_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).level)) in
+  let id_rx_level  = mux id_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).level)) in
+  let id_tx_head   = mux id_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).rd_data)) in
+  let id_pin_dir   = mux id_lane (List.init 4 ~f:(fun l -> pin_dir.(l).value)) in
+  let id_tcmp      = mux id_lane (List.init 4 ~f:(fun l -> tports.(l).tcmp)) in
+  let id_tstamp    = mux id_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
+  let id_tmo       = mux id_lane (List.init 4 ~f:(fun l -> waits.(l).tmo)) in
+  let id_tper      = mux id_lane (List.init 4 ~f:(fun l -> tports.(l).tper)) in
+  let id_pincfg0   = mux id_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
+  let id_pincfg1   = mux id_lane (List.init 4 ~f:(fun l -> pincfg1.(l).value)) in
 
-  let br =
+  let pick_link_1 s0 s1 = id_has_link &: mux2 (bit id_lane 0) s1 s0 in
+  let pick_link_16 s0 s1 = mux2 id_has_link (mux2 (bit id_lane 0) s1 s0) (zero 16) in
+
+  let id_ser_busy = pick_link_1 sers.(0).busy sers.(1).busy in
+  let id_crc_ok   = pick_link_1 crcs.(0).crc_ok crcs.(1).crc_ok in
+  let id_crcl     = pick_link_16 crcs.(0).crcl crcs.(1).crcl in
+  let id_crch     = pick_link_16 crcs.(0).crch crcs.(1).crch in
+  let id_polyl    = pick_link_16 crcs.(0).polyl crcs.(1).polyl in
+  let id_polyh    = pick_link_16 crcs.(0).polyh crcs.(1).polyh in
+  let id_serdiv   = pick_link_16 sers.(0).serdiv sers.(1).serdiv in
+  let id_sercfg   = pick_link_16 sers.(0).sercfg sers.(1).sercfg in
+  let id_lccfg    = pick_link_16 sers.(0).lccfg sers.(1).lccfg in
+  let id_crcchk   = pick_link_16 crcs.(0).crcchk crcs.(1).crcchk in
+
+  let branch_unit =
     Branch.create
       { Branch.I.
-        is_jmp   = dec.is_jmp;
-        cond     = dec.sub4;
-        pin_sel  = dec.pin_sel;
-        evt_sel  = select s2_pincfg1 15 13;
-        has_link = ~:(bit s2_lane 1);
-        z        = s2_z;
-        c        = s2_c;
-        t        = s2_t;
-        osre     = s2_osr_emp;
-        rxf      = s2_rx_full;
-        txe      = s2_tx_emp;
-        ser_busy = gnd;
-        crc_ok   = gnd;
-        x        = rf.x_val;
-        y        = rf.y_val;
+        is_jmp   = decoder.is_jmp;
+        cond     = decoder.subop;
+        pin_sel  = decoder.pin_sel;
+        evt_sel  = select id_pincfg1 15 13;
+        has_link = id_has_link;
+        z        = id_z;
+        c        = id_c;
+        t        = id_t;
+        osre     = id_osr_empty;
+        rxf      = id_rx_full;
+        txe      = id_tx_empty;
+        ser_busy = id_ser_busy;
+        crc_ok   = id_crc_ok;
+        x        = regfile.x_val;
+        y        = regfile.y_val;
         pins     = i.pins_in;
-        evt      = tbase.evt;
+        evt      = timebase.evt;
       }
   in
 
-  let s2_status =
-    gnd @: s2_rx_lvl @: gnd @: s2_tx_lvl @: zero 4 @: s2_late @: s2_t @: s2_c @: s2_z
+  let id_status =
+    gnd @: id_rx_level @: gnd @: id_tx_level @: zero 2 @: id_crc_ok @: id_ser_busy @: id_late @: id_t @: id_c @: id_z
   in
 
-  let s2_sfr_val =
-    let is_gpr = select dec.sfr_src 4 3 ==:. 0 in
+  let id_sfr =
+    let is_gpr = select decoder.sfr_src 4 3 ==:. 0 in
     let named_sfr =
-      mux dec.sfr_src
+      mux decoder.sfr_src
         (List.init 32 ~f:(fun idx ->
            match idx with
-           | 8  -> s2_osr
-           | 9  -> s2_isr
+           | 8  -> id_osr
+           | 9  -> id_isr
            | 10 -> i.pins_in
-           | 11 -> s2_pindir
-           | 12 -> tbase.time
-           | 13 -> s2_tcmp
-           | 14 -> s2_tstamp
-           | 16 -> s2_tx_head
-           | 24 -> s2_status
-           | 25 -> zero 8 @: tbase.evt
-           | 26 -> s2_tper
-           | 28 -> zero 14 @: s2_lane
-           | 29 -> s2_pincfg0
-           | 30 -> s2_pincfg1
+           | 11 -> id_pin_dir
+           | 12 -> timebase.time
+           | 13 -> id_tcmp
+           | 14 -> id_tstamp
+           | 15 -> id_tmo
+           | 16 -> id_tx_head
+           | 17 -> id_crcl
+           | 18 -> id_crch
+           | 19 -> id_polyl
+           | 20 -> id_polyh
+           | 21 -> id_serdiv
+           | 22 -> id_sercfg
+           | 23 -> id_lccfg
+           | 24 -> id_status
+           | 25 -> zero 8 @: timebase.evt
+           | 26 -> id_tper
+           | 27 -> id_crcchk
+           | 28 -> zero 14 @: id_lane
+           | 29 -> id_pincfg0
+           | 30 -> id_pincfg1
            | _  -> zero 16))
     in
-    mux2 is_gpr rf.rs_val named_sfr
+    mux2 is_gpr regfile.rs_val named_sfr
   in
 
-  (* --- Stage 2 -> Stage 3 Pipeline Registers --- *)
-  let s3_valid      = Variable.reg spec ~width:1 in
-  let s3_delay      = Variable.reg spec_no_rst ~width:5 in
-  let s3_sideset    = Variable.reg spec_no_rst ~width:3 in
-  let s3_sub4       = Variable.reg spec_no_rst ~width:4 in
-  let s3_rd_gpr     = Variable.reg spec_no_rst ~width:3 in
-  let s3_sfr_dst    = Variable.reg spec_no_rst ~width:5 in
-  let s3_sfr_src    = Variable.reg spec_no_rst ~width:5 in
-  let s3_mov_op     = Variable.reg spec_no_rst ~width:2 in
-  let s3_bit_fn     = Variable.reg spec_no_rst ~width:2 in
-  let s3_bit_idx    = Variable.reg spec_no_rst ~width:4 in
-  let s3_imm16      = Variable.reg spec_no_rst ~width:16 in
-  let s3_sys_arg    = Variable.reg spec_no_rst ~width:15 in
-  let s3_imm_en     = Variable.reg spec_no_rst ~width:1 in
-  let s3_at         = Variable.reg spec_no_rst ~width:1 in
-  let s3_cnt5       = Variable.reg spec_no_rst ~width:5 in
-  let s3_out_dst    = Variable.reg spec_no_rst ~width:4 in
-  let s3_in_src     = Variable.reg spec_no_rst ~width:4 in
-  let s3_io_op      = Variable.reg spec_no_rst ~width:2 in
-  let s3_set_dir    = Variable.reg spec_no_rst ~width:1 in
-  let s3_set_hi     = Variable.reg spec_no_rst ~width:1 in
-  let s3_fifo_blk   = Variable.reg spec_no_rst ~width:1 in
-  let s3_fifo_cond  = Variable.reg spec_no_rst ~width:1 in
-  let s3_wait_mode  = Variable.reg spec_no_rst ~width:2 in
-  let s3_wait_src_a = Variable.reg spec_no_rst ~width:4 in
-  let s3_wait_sync  = Variable.reg spec_no_rst ~width:1 in
-  let s3_loop_use_x = Variable.reg spec_no_rst ~width:1 in
-  let s3_loop_cnt5  = Variable.reg spec_no_rst ~width:5 in
-  let s3_loop_len5  = Variable.reg spec_no_rst ~width:5 in
+  let ex_valid       = Variable.reg spec ~width:1 in
+  let ex_delay       = Variable.reg spec_no_rst ~width:5 in
+  let ex_sideset     = Variable.reg spec_no_rst ~width:3 in
+  let ex_subop       = Variable.reg spec_no_rst ~width:4 in
+  let ex_rd_idx      = Variable.reg spec_no_rst ~width:3 in
+  let ex_sfr_dst     = Variable.reg spec_no_rst ~width:5 in
+  let ex_sfr_src     = Variable.reg spec_no_rst ~width:5 in
+  let ex_mov_op      = Variable.reg spec_no_rst ~width:2 in
+  let ex_bit_fn      = Variable.reg spec_no_rst ~width:2 in
+  let ex_bit_idx     = Variable.reg spec_no_rst ~width:4 in
+  let ex_imm         = Variable.reg spec_no_rst ~width:16 in
+  let ex_sys_arg     = Variable.reg spec_no_rst ~width:15 in
+  let ex_use_imm     = Variable.reg spec_no_rst ~width:1 in
+  let ex_timed       = Variable.reg spec_no_rst ~width:1 in
+  let ex_ser         = Variable.reg spec_no_rst ~width:1 in
+  let ex_cnt         = Variable.reg spec_no_rst ~width:5 in
+  let ex_cnt_raw_lsb = Variable.reg spec_no_rst ~width:1 in
+  let ex_out_dst     = Variable.reg spec_no_rst ~width:4 in
+  let ex_in_src      = Variable.reg spec_no_rst ~width:4 in
+  let ex_io_op       = Variable.reg spec_no_rst ~width:2 in
+  let ex_set_dir     = Variable.reg spec_no_rst ~width:1 in
+  let ex_set_hi      = Variable.reg spec_no_rst ~width:1 in
+  let ex_fifo_block  = Variable.reg spec_no_rst ~width:1 in
+  let ex_fifo_cond   = Variable.reg spec_no_rst ~width:1 in
+  let ex_wait_mode   = Variable.reg spec_no_rst ~width:2 in
+  let ex_wait_pol    = Variable.reg spec_no_rst ~width:2 in
+  let ex_wait_src    = Variable.reg spec_no_rst ~width:4 in
+  let ex_wait_src_b  = Variable.reg spec_no_rst ~width:4 in
+  let ex_wait_tmo_en = Variable.reg spec_no_rst ~width:1 in
+  let ex_wait_sync   = Variable.reg spec_no_rst ~width:1 in
+  let ex_loop_use_x  = Variable.reg spec_no_rst ~width:1 in
+  let ex_loop_cnt    = Variable.reg spec_no_rst ~width:5 in
+  let ex_loop_len    = Variable.reg spec_no_rst ~width:5 in
 
-  let s3_is_sys  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_jmp  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_call = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_ret  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_wait = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_out  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_in   = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_set  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_mov  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_push = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_pull = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_ldi  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_alu  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_bit  = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_xchg = Variable.reg spec_no_rst ~width:1 in
-  let s3_is_loop = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_sys  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_jmp  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_call = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_ret  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_wait = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_out  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_in   = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_set  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_mov  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_push = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_pull = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_ldi  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_alu  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_bit  = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_link = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_xchg = Variable.reg spec_no_rst ~width:1 in
+  let ex_is_loop = Variable.reg spec_no_rst ~width:1 in
 
-  let s3_rs       = Variable.reg spec_no_rst ~width:16 in
-  let s3_rt       = Variable.reg spec_no_rst ~width:16 in
-  let s3_x        = Variable.reg spec_no_rst ~width:16 in
-  let s3_y        = Variable.reg spec_no_rst ~width:16 in
-  let s3_sfr      = Variable.reg spec_no_rst ~width:16 in
-  let s3_br_taken = Variable.reg spec_no_rst ~width:1 in
-  let s3_dec_x    = Variable.reg spec_no_rst ~width:1 in
-  let s3_dec_y    = Variable.reg spec_no_rst ~width:1 in
+  let ex_rs       = Variable.reg spec_no_rst ~width:16 in
+  let ex_rt       = Variable.reg spec_no_rst ~width:16 in
+  let ex_x        = Variable.reg spec_no_rst ~width:16 in
+  let ex_y        = Variable.reg spec_no_rst ~width:16 in
+  let ex_sfr      = Variable.reg spec_no_rst ~width:16 in
+  let ex_br_taken = Variable.reg spec_no_rst ~width:1 in
+  let ex_decr_x   = Variable.reg spec_no_rst ~width:1 in
+  let ex_decr_y   = Variable.reg spec_no_rst ~width:1 in
 
-  (* --- Stage 3: Execute & Writeback --- *)
-  let s3_imm8    = select s3_imm16.value 7 0 in
-  let s3_target  = select s3_imm16.value 9 0 in
-  let s3_c       = mux s3_lane (List.init 4 ~f:(fun l -> ctxs.(l).c)) in
-  let s3_osr_emp = mux s3_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_empty)) in
-  let s3_osr_dat = mux s3_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_out_data)) in
-  let s3_isr_ful = mux s3_lane (List.init 4 ~f:(fun l -> shifters.(l).isr_full)) in
-  let s3_tx_emp  = mux s3_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).empty)) in
-  let s3_rx_full = mux s3_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).full)) in
-  let s3_at_due  = mux s3_lane (List.init 4 ~f:(fun l -> tports.(l).at_due)) in
-  let s3_at_busy = mux s3_lane (List.init 4 ~f:(fun l -> tports.(l).at_busy)) in
-  let s3_tstamp  = mux s3_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
-  let s3_pincfg0 = mux s3_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
-  let s3_pincfg1 = mux s3_lane (List.init 4 ~f:(fun l -> pincfg1.(l).value)) in
-  let s3_at_rdy  = mux s3_lane (List.init 4 ~f:(fun l -> at_rdy.(l).value)) in
+  let ex_imm8      = select ex_imm.value 7 0 in
+  let ex_target    = select ex_imm.value 9 0 in
+  let ex_c         = mux ex_lane (List.init 4 ~f:(fun l -> ctxs.(l).c)) in
+  let ex_osr_empty = mux ex_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_empty)) in
+  let ex_osr_data  = mux ex_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_out_data)) in
+  let ex_isr_full  = mux ex_lane (List.init 4 ~f:(fun l -> shifters.(l).isr_full)) in
+  let ex_tx_empty  = mux ex_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).empty)) in
+  let ex_rx_full   = mux ex_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).full)) in
+  let ex_at_due    = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).at_due)) in
+  let ex_at_busy   = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).at_busy)) in
+  let ex_tstamp    = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
+  let ex_pincfg0   = mux ex_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
+  let ex_pincfg1   = mux ex_lane (List.init 4 ~f:(fun l -> pincfg1.(l).value)) in
+  let ex_at_replay = mux ex_lane (List.init 4 ~f:(fun l -> at_replay.(l).value)) in
+  let ex_ser_busy  = ~:(bit ex_lane 1) &: mux2 (bit ex_lane 0) sers.(1).busy sers.(0).busy in
+  let ex_wait_park = mux ex_lane (List.init 4 ~f:(fun l -> waits.(l).arm_park)) in
 
   let alu =
     Alu.create
       { Alu.I.
-        fn  = s3_sub4.value;
-        a   = s3_rs.value;
-        b   = mux2 s3_imm_en.value (zero 8 @: s3_imm8) s3_rt.value;
-        cin = s3_c;
+        fn  = ex_subop.value;
+        a   = ex_rs.value;
+        b   = mux2 ex_use_imm.value (zero 8 @: ex_imm8) ex_rt.value;
+        cin = ex_c;
       }
   in
 
-  let bit_mask = log_shift sll (one 16) s3_bit_idx.value in
-  let bit_res =
-    mux s3_bit_fn.value
-      [ s3_rs.value |: bit_mask;
-        s3_rs.value &: ~:bit_mask;
-        s3_rs.value ^: bit_mask;
-        s3_rs.value;
+  let bit_mask = log_shift sll (one 16) ex_bit_idx.value in
+  let bit_result =
+    mux ex_bit_fn.value
+      [ ex_rs.value |: bit_mask;
+        ex_rs.value &: ~:bit_mask;
+        ex_rs.value ^: bit_mask;
+        ex_rs.value;
       ]
   in
-  let bit_z = (s3_rs.value &: bit_mask) ==:. 0 in
+  let bit_zero = (ex_rs.value &: bit_mask) ==:. 0 in
 
-  let mov_res =
-    mux s3_mov_op.value
-      [ s3_sfr.value;
-        ~:(s3_sfr.value);
-        reverse s3_sfr.value;
-        select s3_sfr.value 7 0 @: select s3_sfr.value 15 8;
+  let mov_result =
+    mux ex_mov_op.value
+      [ ex_sfr.value;
+        ~:(ex_sfr.value);
+        reverse ex_sfr.value;
+        select ex_sfr.value 7 0 @: select ex_sfr.value 15 8;
       ]
   in
 
-  let s3_is_halt = s3_is_sys.value &: (s3_sub4.value ==:. 1) in
-  let s3_is_sig  = s3_is_sys.value &: (s3_sub4.value ==:. 3) in
-  let s3_is_clr  = s3_is_sys.value &: (s3_sub4.value ==:. 4) in
-  let s3_is_sync = s3_is_sys.value &: (s3_sub4.value ==:. 7) in
+  let ex_is_halt      = ex_is_sys.value &: (ex_subop.value ==:. 1) in
+  let ex_is_irq       = ex_is_sys.value &: (ex_subop.value ==:. 2) in
+  let ex_is_signal    = ex_is_sys.value &: (ex_subop.value ==:. 3) in
+  let ex_is_event_clr = ex_is_sys.value &: (ex_subop.value ==:. 4) in
+  let ex_is_sync      = ex_is_sys.value &: (ex_subop.value ==:. 7) in
 
-  let s3_out_pins = s3_is_out.value &: (s3_out_dst.value ==:. 0) in
-  let s3_out_dir  = s3_is_out.value &: (s3_out_dst.value ==:. 1) in
-  let s3_out_pc   = s3_is_out.value &: (s3_out_dst.value ==:. 2) in
-  let s3_out_isr  = s3_is_out.value &: (s3_out_dst.value ==:. 4) in
+  let ex_out_pins = ex_is_out.value &: ~:(ex_ser.value) &: (ex_out_dst.value ==:. 0) in
+  let ex_out_dir  = ex_is_out.value &: ~:(ex_ser.value) &: (ex_out_dst.value ==:. 1) in
+  let ex_out_pc   = ex_is_out.value &: ~:(ex_ser.value) &: (ex_out_dst.value ==:. 2) in
+  let ex_out_isr  = ex_is_out.value &: ~:(ex_ser.value) &: (ex_out_dst.value ==:. 4) in
 
-  let s3_autopull = s3_is_out.value &: (s3_io_op.value ==:. 1) in
-  let s3_autopush = s3_is_in.value  &: (s3_io_op.value ==:. 1) in
+  let ex_autopull  = ex_is_out.value &: (ex_io_op.value ==:. 1) in
+  let ex_autopush  = ex_is_in.value  &: (ex_io_op.value ==:. 1) in
+  let ex_is_ser_op = ex_ser.value &: (ex_is_out.value |: ex_is_in.value |: ex_is_xchg.value) in
 
-  let s3_is_at_op       = s3_at.value &: (s3_is_set.value |: s3_is_out.value |: s3_is_in.value |: s3_is_xchg.value) in
-  let s3_at_is_block_op = s3_is_in.value |: s3_is_xchg.value in
-  let s3_at_defer_block =
-    s3_valid.value &: s3_is_at_op &: s3_at_is_block_op &: ~:s3_at_busy &: ~:s3_at_due
+  let ex_is_timed_op    = ex_timed.value &: (ex_is_set.value |: ex_is_out.value |: ex_is_in.value |: ex_is_xchg.value) in
+  let ex_timed_blocking = ~:(ex_ser.value) &: (ex_is_in.value |: ex_is_xchg.value) in
+
+  let ex_pull_skip = ex_fifo_cond.value &: ~:ex_osr_empty in
+  let ex_push_skip = ex_fifo_cond.value &: ~:ex_isr_full in
+
+  let ex_fifo_stall =
+    (ex_is_pull.value &: ~:ex_pull_skip &: ex_fifo_block.value &: ex_tx_empty)
+    |: (ex_is_push.value &: ~:ex_push_skip &: ex_fifo_block.value &: ex_rx_full)
+    |: (ex_autopull &: ex_osr_empty &: ex_tx_empty)
+    |: (ex_autopush &: ex_isr_full &: ex_rx_full)
   in
 
-  let s3_pull_skip  = s3_fifo_cond.value &: ~:s3_osr_emp in
-  let s3_push_skip  = s3_fifo_cond.value &: ~:s3_isr_ful in
-  let s3_wait_time  = s3_is_wait.value &: (s3_wait_mode.value ==:. 3) &: (select s3_wait_src_a.value 1 0 ==:. 0) in
-
-  let s3_stall =
-    (s3_is_pull.value &: ~:s3_pull_skip &: s3_fifo_blk.value &: s3_tx_emp)
-    |: (s3_is_push.value &: ~:s3_push_skip &: s3_fifo_blk.value &: s3_rx_full)
-    |: (s3_autopull &: s3_osr_emp &: s3_tx_emp)
-    |: (s3_autopush &: s3_isr_ful &: s3_rx_full)
-    |: (s3_is_at_op &: s3_at_busy)
-    |: s3_at_defer_block
-    |: (s3_wait_time &: ~:s3_at_due)
+  let ex_parks =
+    ex_valid.value &: ~:ex_fifo_stall &: ex_is_timed_op &: ex_timed_blocking &: ~:ex_at_busy &: ~:ex_at_due
   in
 
-  let s3_issue  = s3_valid.value &: ~:s3_stall in
-  let s3_commit = s3_issue |: s3_at_rdy in
+  let ex_stall =
+    ex_fifo_stall
+    |: (ex_is_ser_op &: ex_ser_busy)
+    |: (ex_is_timed_op &: ex_at_busy)
+    |: ex_parks
+    |: ex_wait_park
+  in
 
-  (* Pin field decode for SET, OUT/XCHG, and Sideset in S3 *)
-  let out_base = select s3_pincfg0 3 0 in
-  let in_base  = select s3_pincfg0 7 4 in
-  let set_base = select s3_pincfg0 11 8 in
-  let ss_base  = select s3_pincfg0 15 12 in
-  let out_cnt  = select s3_pincfg1 3 0 in
-  let set_cnt  = select s3_pincfg1 7 4 in
-  let ss_cnt   = select s3_pincfg1 9 8 in
-  let ss_opt   = bit s3_pincfg1 10 in
+  let ex_issue  = ex_valid.value &: ~:ex_stall in
+  let ex_commit = ex_issue |: ex_at_replay in
+
+  let out_base  = select ex_pincfg0 3 0 in
+  let in_base   = select ex_pincfg0 7 4 in
+  let set_base  = select ex_pincfg0 11 8 in
+  let side_base = select ex_pincfg0 15 12 in
+  let out_cnt   = select ex_pincfg1 3 0 in
+  let set_cnt   = select ex_pincfg1 7 4 in
+  let side_cnt  = select ex_pincfg1 9 8 in
+  let side_opt  = bit ex_pincfg1 10 in
 
   let set_mask_cfg, set_val_cfg =
-    pin_field ~base4:set_base ~w5:(gnd @: set_cnt) ~val16:(zero 8 @: s3_imm8)
+    pin_field ~base4:set_base ~w5:(gnd @: set_cnt) ~val16:(zero 8 @: ex_imm8)
   in
-  let set_mask_def = mux2 s3_set_hi.value (of_int ~width:16 0xFF00) (of_int ~width:16 0x00FF) in
-  let set_val_def  = mux2 s3_set_hi.value (s3_imm8 @: zero 8) (zero 8 @: s3_imm8) in
+  let set_mask_def = mux2 ex_set_hi.value (of_int ~width:16 0xFF00) (of_int ~width:16 0x00FF) in
+  let set_val_def  = mux2 ex_set_hi.value (ex_imm8 @: zero 8) (zero 8 @: ex_imm8) in
   let set_mask = mux2 (set_cnt <>:. 0) set_mask_cfg set_mask_def in
   let set_val  = mux2 (set_cnt <>:. 0) set_val_cfg set_val_def in
 
-  let out_w5   = mux2 (out_cnt <>:. 0) (gnd @: out_cnt) s3_cnt5.value in
-  let out_raw  = mux2 (s3_is_out.value &: (s3_io_op.value ==:. 2)) ~:s3_osr_dat s3_osr_dat in
+  let out_w5  = mux2 (out_cnt <>:. 0) (gnd @: out_cnt) ex_cnt.value in
+  let out_raw = mux2 (ex_is_out.value &: (ex_io_op.value ==:. 2)) ~:ex_osr_data ex_osr_data in
   let out_mask, out_val = pin_field ~base4:out_base ~w5:out_w5 ~val16:out_raw in
 
-  let s3_pin_mask = mux2 s3_is_set.value set_mask (mux2 (s3_out_pins |: s3_out_dir |: s3_is_xchg.value) out_mask (zero 16)) in
-  let s3_pin_val  = mux2 s3_is_set.value set_val out_val in
-  let s3_pin_dir  = mux2 s3_is_set.value s3_set_dir.value s3_out_dir in
+  let ex_pin_mask =
+    mux2 ex_is_set.value set_mask
+      (mux2 (ex_out_pins |: ex_out_dir |: (ex_is_xchg.value &: ~:(ex_ser.value))) out_mask (zero 16))
+  in
+  let ex_pin_val  = mux2 ex_is_set.value set_val out_val in
+  let ex_pin_dir  = mux2 ex_is_set.value ex_set_dir.value ex_out_dir in
 
-  let eff_sideset = mux s3_lane (List.init 4 ~f:(fun l -> mux2 at_rdy.(l).value at_sideset.(l).value s3_sideset.value)) in
-  let eff_delay   = mux s3_lane (List.init 4 ~f:(fun l -> mux2 at_rdy.(l).value at_delay.(l).value s3_delay.value)) in
+  let eff_sideset = mux ex_lane (List.init 4 ~f:(fun l -> mux2 at_replay.(l).value park_sideset.(l).value ex_sideset.value)) in
+  let eff_delay   = mux ex_lane (List.init 4 ~f:(fun l -> mux2 at_replay.(l).value park_delay.(l).value ex_delay.value)) in
 
-  let ss_en    = (ss_cnt <>:. 0) &: (~:ss_opt |: bit eff_sideset 2) in
-  let ss_w5    = zero 3 @: mux2 (ss_opt &: (ss_cnt ==:. 3)) (of_int ~width:2 2) ss_cnt in
-  let ss_mask_raw, ss_val = pin_field ~base4:ss_base ~w5:ss_w5 ~val16:(zero 13 @: eff_sideset) in
-  let ss_mask  = mux2 ss_en ss_mask_raw (zero 16) in
+  let side_en   = (side_cnt <>:. 0) &: (~:side_opt |: bit eff_sideset 2) in
+  let side_w5   = zero 3 @: mux2 (side_opt &: (side_cnt ==:. 3)) (of_int ~width:2 2) side_cnt in
+  let side_mask_raw, side_val = pin_field ~base4:side_base ~w5:side_w5 ~val16:(zero 13 @: eff_sideset) in
+  let side_mask = mux2 side_en side_mask_raw (zero 16) in
 
-  (* IN data source mux in S3 *)
-  let s3_in_pins = rot_right16 i.pins_in in_base in
-  let s3_in_raw =
-    mux s3_in_src.value
+  let ex_in_pins = rot_right16 i.pins_in in_base in
+  let ex_in_raw =
+    mux ex_in_src.value
       (List.init 16 ~f:(fun k ->
          match k with
-         | 0 -> s3_in_pins
+         | 0 -> ex_in_pins
          | 2 -> ones 16
-         | 3 -> s3_osr_dat
-         | 4 -> s3_tstamp
+         | 3 -> ex_osr_data
+         | 4 -> ex_tstamp
          | _ -> zero 16))
   in
-  let s3_in_val = mux2 (~:(s3_is_xchg.value) &: (s3_io_op.value ==:. 2)) ~:s3_in_raw s3_in_raw in
+  let ex_in_val = mux2 (~:(ex_is_xchg.value) &: (ex_io_op.value ==:. 2)) ~:ex_in_raw ex_in_raw in
 
-  (* Regfile writeback *)
-  let mov_gpr_we = s3_is_mov.value &: (select s3_sfr_dst.value 4 3 ==:. 0) in
-  let bit_gpr_we = s3_is_bit.value &: (s3_bit_fn.value <>:. 3) in
-  let jmp_dec_we = s3_is_jmp.value &: (s3_dec_x.value |: s3_dec_y.value) in
+  let mov_gpr_we  = ex_is_mov.value &: (select ex_sfr_dst.value 4 3 ==:. 0) in
+  let bit_gpr_we  = ex_is_bit.value &: (ex_bit_fn.value <>:. 3) in
+  let jmp_decr_we = ex_is_jmp.value &: (ex_decr_x.value |: ex_decr_y.value) in
+  let ex_crc_chk  = ex_is_link.value &: (ex_subop.value ==:. 4) in
+  let ex_crc_res  = mux2 (bit ex_lane 0) crcs.(1).chk_result crcs.(0).chk_result in
 
-  rf_wr_en_w <== (s3_issue &: (s3_is_ldi.value |: (s3_is_alu.value &: alu.we) |: bit_gpr_we |: mov_gpr_we |: jmp_dec_we));
-  rf_wr_addr_w <==
-    mux2 mov_gpr_we (select s3_sfr_dst.value 2 0)
-      (mux2 jmp_dec_we (mux2 s3_dec_x.value (of_int ~width:3 6) (of_int ~width:3 7)) s3_rd_gpr.value);
-  rf_wr_data_w <==
-    mux2 s3_is_ldi.value s3_imm16.value
-      (mux2 s3_is_alu.value alu.y
-        (mux2 bit_gpr_we bit_res
-          (mux2 mov_gpr_we mov_res
-            ((mux2 s3_dec_x.value s3_x.value s3_y.value) -:. 1))));
+  wb_en_w <== (ex_issue &: (ex_is_ldi.value |: (ex_is_alu.value &: alu.we) |: bit_gpr_we |: mov_gpr_we |: jmp_decr_we));
+  wb_addr_w <==
+    mux2 mov_gpr_we (select ex_sfr_dst.value 2 0)
+      (mux2 jmp_decr_we (mux2 ex_decr_x.value (of_int ~width:3 6) (of_int ~width:3 7)) ex_rd_idx.value);
+  wb_data_w <==
+    mux2 ex_is_ldi.value ex_imm.value
+      (mux2 ex_is_alu.value alu.y
+        (mux2 bit_gpr_we bit_result
+          (mux2 mov_gpr_we mov_result
+            ((mux2 ex_decr_x.value ex_x.value ex_y.value) -:. 1))));
 
-  (* Global EVT assignments *)
-  evt_set_en_w   <== (s3_issue &: s3_is_sig);
-  evt_clr_en_w   <== (s3_issue &: s3_is_clr);
-  evt_idx_w      <== select s3_sys_arg.value 2 0;
-  evt_mov_we_w   <== (s3_issue &: s3_is_mov.value &: (s3_sfr_dst.value ==:. 25));
-  evt_mov_data_w <== select mov_res 7 0;
+  event_set_en_w <== (ex_issue &: ex_is_signal);
+  event_clr_en_w <== (ex_issue &: ex_is_event_clr);
+  event_clr_mask_w <==
+    reduce ~f:( |: )
+      (List.init 4 ~f:(fun l ->
+         mux2 waits.(l).evt_clr_en (binary_to_onehot waits.(l).evt_clr_idx) (zero 8)));
+  event_idx_w  <== select ex_sys_arg.value 2 0;
+  event_we_w   <== (ex_issue &: ex_is_mov.value &: (ex_sfr_dst.value ==:. 25));
+  event_data_w <== select mov_result 7 0;
 
-  (* Shared Ctx & Port S3 inputs *)
-  ctx_is_branch_w  <== (~:s3_at_rdy &: ((s3_is_jmp.value &: s3_br_taken.value) |: s3_out_pc));
-  ctx_branch_tgt_w <== mux2 s3_out_pc (select s3_osr_dat 9 0) s3_target;
-  ctx_is_call_w    <== (~:s3_at_rdy &: s3_is_call.value);
-  ctx_call_tgt_w   <== s3_target;
-  ctx_is_ret_w     <== (~:s3_at_rdy &: s3_is_ret.value);
-  ctx_is_halt_w    <== (~:s3_at_rdy &: s3_is_halt);
-  ctx_delay_val_w  <== eff_delay;
-  ctx_loop_setup_w <== (~:s3_at_rdy &: s3_is_loop.value);
-  ctx_loop_len_w   <== zero 5 @: s3_loop_len5.value;
-  ctx_loop_cnt_w   <== mux2 s3_loop_use_x.value s3_x.value (zero 11 @: s3_loop_cnt5.value);
-  ctx_z_we_w       <== (~:s3_at_rdy &: (s3_is_alu.value |: (s3_is_bit.value &: (s3_bit_fn.value ==:. 3))));
-  ctx_z_in_w       <== mux2 s3_is_alu.value alu.z bit_z;
-  ctx_c_we_w       <== (~:s3_at_rdy &: s3_is_alu.value &: ((select s3_sub4.value 3 2 ==:. 0) |: (s3_sub4.value ==:. 12)));
-  ctx_c_in_w       <== alu.cout;
+  ctx_branch_w    <== (~:ex_at_replay &: ((ex_is_jmp.value &: ex_br_taken.value) |: ex_out_pc));
+  ctx_branch_pc_w <== mux2 ex_out_pc (select ex_osr_data 9 0) ex_target;
+  ctx_call_w      <== (~:ex_at_replay &: ex_is_call.value);
+  ctx_call_pc_w   <== ex_target;
+  ctx_ret_w       <== (~:ex_at_replay &: ex_is_ret.value);
+  ctx_halt_w      <== (~:ex_at_replay &: ex_is_halt);
+  ctx_delay_w     <== eff_delay;
+  ctx_loop_we_w   <== (~:ex_at_replay &: ex_is_loop.value);
+  ctx_loop_len_w  <== zero 5 @: ex_loop_len.value;
+  ctx_loop_cnt_w  <== mux2 ex_loop_use_x.value ex_x.value (zero 11 @: ex_loop_cnt.value);
+  ctx_z_we_w      <== (~:ex_at_replay &: (ex_is_alu.value |: (ex_is_bit.value &: (ex_bit_fn.value ==:. 3)) |: ex_crc_chk));
+  ctx_z_in_w      <== mux2 ex_is_alu.value alu.z (mux2 ex_crc_chk ex_crc_res bit_zero);
+  ctx_c_we_w      <== (~:ex_at_replay &: ex_is_alu.value &: ((select ex_subop.value 3 2 ==:. 0) |: (ex_subop.value ==:. 12)));
+  ctx_c_in_w      <== alu.cout;
 
-  tb_arm_blk_w  <== s3_at_is_block_op;
-  tb_arm_dir_w  <== s3_pin_dir;
-  tb_arm_mask_w <== s3_pin_mask;
-  tb_arm_val_w  <== s3_pin_val;
-  tb_tcmp_din_w <== mov_res;
-  tb_tper_din_w <== mov_res;
-  tb_sync_off_w <== s3_sys_arg.value;
+  tport_blocking_w    <== ex_timed_blocking;
+  tport_dir_w         <== ex_pin_dir;
+  tport_mask_w        <== ex_pin_mask;
+  tport_val_w         <== ex_pin_val;
+  tport_tcmp_data_w   <== mov_result;
+  tport_tper_data_w   <== mov_result;
+  tport_sync_offset_w <== ex_sys_arg.value;
 
-  (* Per-lane control signal resolution *)
+  wait_mode_w      <== ex_wait_mode.value;
+  wait_pol_w       <== ex_wait_pol.value;
+  wait_src_a_w     <== ex_wait_src.value;
+  wait_src_b_w     <== ex_wait_src_b.value;
+  wait_tmo_en_w    <== ex_wait_tmo_en.value;
+  wait_sync_tcmp_w <== ex_wait_sync.value;
+  wait_tmo_din_w   <== mov_result;
+  sfr_din_w        <== mov_result;
+
   Array.iteri (Array.init 4 ~f:Fn.id) ~f:(fun l _ ->
-    let is_s3  = lane_match s3_lane l in
-    let exec   = is_s3 &: s3_commit in
-    let norm   = is_s3 &: s3_issue in
-    let is_hf  = lane_match i.h_fifo_lane l in
-    let mov_wr addr = norm &: s3_is_mov.value &: (s3_sfr_dst.value ==:. addr) in
-    let mov_rd addr = norm &: s3_is_mov.value &: (s3_sfr_src.value ==:. addr) in
+    let is_ex_lane   = lane_match ex_lane l in
+    let lane_commit  = is_ex_lane &: ex_commit in
+    let lane_issue   = is_ex_lane &: ex_issue in
+    let is_host_lane = lane_match i.host_fifo_lane l in
+    let mov_wr addr  = lane_issue &: ex_is_mov.value &: (ex_sfr_dst.value ==:. addr) in
+    let mov_rd addr  = lane_issue &: ex_is_mov.value &: (ex_sfr_src.value ==:. addr) in
 
-    let pull_fire = norm &: s3_is_pull.value &: ~:s3_pull_skip in
-    let apull_fire = norm &: s3_autopull &: s3_osr_emp in
-    let push_fire = norm &: s3_is_push.value &: ~:s3_push_skip &: ~:(rx_fifos.(l).full) in
-    let apush_norm = norm &: s3_autopush &: shifters.(l).isr_next_full in
-    let apush_wake = tports.(l).at_wake &: ~:(at_is_xchg.(l).value) &: (at_io_op.(l).value ==:. 1) &: shifters.(l).isr_next_full in
+    let pull_fire  = lane_issue &: ex_is_pull.value &: ~:ex_pull_skip in
+    let apull_fire = lane_issue &: ex_autopull &: ex_osr_empty in
+    let push_fire  = lane_issue &: ex_is_push.value &: ~:ex_push_skip &: ~:(rx_fifos.(l).full) in
+    let apush_norm = lane_issue &: ~:(ex_ser.value) &: ex_autopush &: shifters.(l).isr_next_full in
+    let apush_wake = tports.(l).at_wake &: ~:(park_is_xchg.(l).value) &: (park_io_op.(l).value ==:. 1) &: shifters.(l).isr_next_full in
     let apush_fire = apush_norm |: apush_wake in
 
     let wake = tports.(l).at_wake in
-    let wake_in_base = select pincfg0.(l).value 7 4 in
-    let wake_pins = rot_right16 i.pins_in wake_in_base in
-    let wake_in_raw =
-      mux at_in_src.(l).value
+    let replay_in_base = select pincfg0.(l).value 7 4 in
+    let replay_pins = rot_right16 i.pins_in replay_in_base in
+    let replay_raw =
+      mux park_in_src.(l).value
         (List.init 16 ~f:(fun k ->
            match k with
-           | 0 -> wake_pins
+           | 0 -> replay_pins
            | 2 -> ones 16
            | 3 -> shifters.(l).osr_out_data
            | 4 -> tports.(l).tstamp
            | _ -> zero 16))
     in
-    let wake_in_val = mux2 (~:(at_is_xchg.(l).value) &: (at_io_op.(l).value ==:. 2)) ~:wake_in_raw wake_in_raw in
+    let replay_val = mux2 (~:(park_is_xchg.(l).value) &: (park_io_op.(l).value ==:. 2)) ~:replay_raw replay_raw in
 
-    ctx_exec_en_w.(l)  <== exec;
-    ctx_t_we_w.(l)     <== (norm &: s3_wait_time &: s3_at_due);
-    ctx_t_in_w.(l)     <== gnd;
+    let ser_tx_pull   = if l < 2 then sers.(l).tx_pull   else gnd in
+    let ser_osr_shift = if l < 2 then sers.(l).osr_shift else gnd in
+    let ser_isr_shift = if l < 2 then sers.(l).isr_shift else gnd in
+    let ser_isr_bit   = if l < 2 then sers.(l).isr_bit   else gnd in
+    let ser_rx_push   = if l < 2 then sers.(l).rx_push   else gnd in
+    let crc_osr_shift = if l < 2 then lane_issue &: ex_is_link.value &: (ex_subop.value ==:. 2) else gnd in
+
+    let ser_any_shift = ser_osr_shift |: ser_isr_shift in
+    let bit_isr_shift = ser_isr_shift |: waits.(l).sync8_shift in
+    let bit_isr_data  = zero 15 @: mux2 waits.(l).sync8_shift waits.(l).sync8_bit ser_isr_bit in
+
+    ctx_commit_w.(l)   <== lane_commit;
+    ctx_t_we_w.(l)     <== waits.(l).t_we;
+    ctx_t_in_w.(l)     <== waits.(l).t_val;
     ctx_late_set_w.(l) <== (tports.(l).at_fire &: tports.(l).at_late);
 
-    tx_push_w.(l)     <== (i.h_tx_we &: is_hf);
-    tx_pop_w.(l)      <== (pull_fire |: apull_fire |: mov_rd 16);
-    rx_push_w.(l)     <== (push_fire |: apush_fire |: mov_wr 16);
-    rx_push_dat_w.(l) <== mux2 (mov_wr 16) mov_res (mux2 apush_fire shifters.(l).isr_next shifters.(l).isr);
-    rx_pop_w.(l)      <== (i.h_rx_re &: is_hf);
+    tx_push_w.(l)      <== (i.host_tx_we &: is_host_lane);
+    tx_pop_w.(l)       <== (pull_fire |: apull_fire |: ser_tx_pull |: mov_rd 16);
+    rx_push_w.(l)      <== (push_fire |: apush_fire |: ser_rx_push |: mov_wr 16);
+    rx_push_data_w.(l) <== mux2 (mov_wr 16) mov_result (mux2 (apush_fire |: ser_rx_push) shifters.(l).isr_next shifters.(l).isr);
+    rx_pop_w.(l)       <== (i.host_rx_re &: is_host_lane);
 
-    sh_osr_load_w.(l)  <== (pull_fire |: apull_fire |: mov_wr 8);
-    sh_osr_din_w.(l)   <== mux2 (mov_wr 8) mov_res (mux2 (tx_fifos.(l).empty &: pull_fire) s3_x.value tx_fifos.(l).rd_data);
-    sh_osr_shift_w.(l) <== (norm &: ((s3_is_out.value &: ~:s3_out_pc) |: s3_is_xchg.value |: (s3_is_in.value &: (s3_in_src.value ==:. 3))));
+    osr_load_w.(l)      <== (pull_fire |: apull_fire |: ser_tx_pull |: mov_wr 8);
+    osr_load_data_w.(l) <== mux2 (mov_wr 8) mov_result (mux2 (tx_fifos.(l).empty &: pull_fire) ex_x.value tx_fifos.(l).rd_data);
+    osr_shift_w.(l)     <== ((lane_issue &: ~:(ex_ser.value) &: ((ex_is_out.value &: ~:ex_out_pc) |: ex_is_xchg.value |: (ex_is_in.value &: (ex_in_src.value ==:. 3)))) |: crc_osr_shift |: ser_osr_shift);
 
-    sh_isr_clr_w.(l)   <== (push_fire |: apush_fire);
-    sh_isr_load_w.(l)  <== mov_wr 9;
-    sh_isr_ldat_w.(l)  <== mov_res;
-    sh_isr_shift_w.(l) <== ((norm &: ~:(s3_at.value) &: (s3_is_in.value |: s3_is_xchg.value)) |: (norm &: s3_out_isr) |: wake);
-    sh_isr_idat_w.(l)  <== mux2 wake wake_in_val (mux2 (norm &: s3_out_isr) s3_osr_dat s3_in_val);
-    sh_cnt5_w.(l)      <== mux2 wake at_cnt5.(l).value s3_cnt5.value;
+    isr_clear_w.(l)     <== (push_fire |: apush_fire |: ser_rx_push);
+    isr_load_w.(l)      <== mov_wr 9;
+    isr_load_data_w.(l) <== mov_result;
+    isr_shift_w.(l)     <== ((lane_issue &: ~:(ex_timed.value) &: ~:(ex_ser.value) &: (ex_is_in.value |: ex_is_xchg.value)) |: (lane_issue &: ex_out_isr) |: wake |: bit_isr_shift);
+    isr_in_data_w.(l)   <== mux2 bit_isr_shift bit_isr_data (mux2 wake replay_val (mux2 (lane_issue &: ex_out_isr) ex_osr_data ex_in_val));
+    shift_cnt_w.(l)     <== mux2 (ser_any_shift |: waits.(l).sync8_shift) (of_int ~width:5 1) (mux2 wake park_cnt.(l).value ex_cnt.value);
 
-    tb_arm_w.(l)       <== (is_s3 &: s3_valid.value &: s3_is_at_op &: ~:(tports.(l).at_busy));
-    tb_tcmp_we_w.(l)   <== mov_wr 13;
-    tb_tper_we_w.(l)   <== mov_wr 26;
-    tb_sync_en_w.(l)   <== (norm &: s3_is_sync);
-    tb_wsync_w.(l)     <== (norm &: s3_wait_time &: s3_at_due &: s3_wait_sync.value);
-    tb_tstamp_we_w.(l) <== (norm &: s3_wait_time &: s3_at_due));
+    tport_arm_w.(l)       <== (is_ex_lane &: (ex_issue |: ex_parks) &: ex_is_timed_op);
+    tport_tcmp_we_w.(l)   <== mov_wr 13;
+    tport_tper_we_w.(l)   <== mov_wr 26;
+    tport_sync_en_w.(l)   <== (lane_issue &: ex_is_sync);
+    tport_sync_tcmp_w.(l) <== waits.(l).sync_tcmp_en;
+    tport_tstamp_we_w.(l) <== waits.(l).tstamp_we;
 
-  (* Clocked pipeline & per-lane pin/config updates *)
+    wait_arm_w.(l)    <== (is_ex_lane &: ex_valid.value &: ex_is_wait.value &: ~:(at_replay.(l).value));
+    wait_tmo_we_w.(l) <== mov_wr 15;
+
+    if l < 2 then begin
+      let is_crc_op fn = lane_issue &: ex_is_link.value &: (ex_subop.value ==:. fn) in
+      let ser_imm_start = lane_issue &: ex_is_ser_op &: (~:(ex_timed.value) |: tports.(l).at_due) in
+      let ser_at_fire   = tports.(l).at_fire &: at_ser_pend.(l).value in
+      let ser_op_eff    = mux2 ex_is_xchg.value (zero 2) ex_io_op.value in
+
+      crc_rst_en_w.(l)    <== is_crc_op 0;
+      crc_rst_zero_w.(l)  <== ex_cnt_raw_lsb.value;
+      crc_feed_en_w.(l)   <== (is_crc_op 1 |: is_crc_op 2 |: is_crc_op 3);
+      crc_feed_data_w.(l) <== mux2 (is_crc_op 1) ex_rs.value (mux2 (is_crc_op 2) ex_osr_data shifters.(l).isr);
+      crc_feed_cnt_w.(l)  <== ex_cnt.value;
+      crc_crcl_we_w.(l)   <== mov_wr 17;
+      crc_crch_we_w.(l)   <== mov_wr 18;
+      crc_polyl_we_w.(l)  <== mov_wr 19;
+      crc_polyh_we_w.(l)  <== mov_wr 20;
+      crc_crcchk_we_w.(l) <== mov_wr 27;
+      crc_chk_en_w.(l)    <== is_crc_op 4;
+
+      ser_serdiv_we_w.(l) <== mov_wr 21;
+      ser_sercfg_we_w.(l) <== mov_wr 22;
+      ser_lccfg_we_w.(l)  <== mov_wr 23;
+      ser_start_w.(l)     <== (ser_imm_start |: ser_at_fire);
+      ser_start_tx_w.(l)  <== mux2 ser_at_fire at_ser_tx.(l).value (ex_is_out.value |: ex_is_xchg.value);
+      ser_start_rx_w.(l)  <== mux2 ser_at_fire at_ser_rx.(l).value (ex_is_in.value  |: ex_is_xchg.value);
+      ser_start_cnt_w.(l) <== mux2 ser_at_fire at_ser_cnt.(l).value ex_cnt.value;
+      ser_start_op_w.(l)  <== mux2 ser_at_fire at_ser_op.(l).value ser_op_eff;
+      ser_stuff_rst_w.(l) <== is_crc_op 5;
+      ser_cdr_rst_w.(l)   <== is_crc_op 6;
+    end);
+
   compile [
-    slot     <-- slot.value +:. 1;
-    s1_valid <-- s0_vld;
-    s2_valid <-- s1_valid.value;
-    s2_ir    <-- imem.rd_data;
-    s3_valid <-- s2_valid.value;
+    lane_slot <-- lane_slot.value +:. 1;
+    f2_valid  <-- f1_valid;
+    id_valid  <-- f2_valid.value;
+    id_instr  <-- imem.rd_data;
+    ex_valid  <-- id_valid.value;
 
-    s3_delay      <-- dec.delay;
-    s3_sideset    <-- dec.sideset;
-    s3_sub4       <-- dec.sub4;
-    s3_rd_gpr     <-- dec.rd_gpr;
-    s3_sfr_dst    <-- dec.sfr_dst;
-    s3_sfr_src    <-- dec.sfr_src;
-    s3_mov_op     <-- dec.mov_op;
-    s3_bit_fn     <-- dec.bit_fn;
-    s3_bit_idx    <-- dec.bit_idx;
-    s3_imm16      <-- dec.imm16;
-    s3_sys_arg    <-- dec.sys_arg;
-    s3_imm_en     <-- dec.imm_en;
-    s3_at         <-- dec.at;
-    s3_cnt5       <-- dec.cnt5;
-    s3_out_dst    <-- dec.out_dst;
-    s3_in_src     <-- dec.in_src;
-    s3_io_op      <-- dec.io_op;
-    s3_set_dir    <-- dec.set_dir;
-    s3_set_hi     <-- dec.set_hi;
-    s3_fifo_blk   <-- dec.fifo_blk;
-    s3_fifo_cond  <-- dec.fifo_cond;
-    s3_wait_mode  <-- dec.wait_mode;
-    s3_wait_src_a <-- dec.wait_src_a;
-    s3_wait_sync  <-- dec.wait_sync_tcmp;
-    s3_loop_use_x <-- dec.loop_use_x;
-    s3_loop_cnt5  <-- dec.loop_cnt5;
-    s3_loop_len5  <-- dec.loop_len5;
+    ex_delay       <-- decoder.delay;
+    ex_sideset     <-- decoder.sideset;
+    ex_subop       <-- decoder.subop;
+    ex_rd_idx      <-- decoder.rd_idx;
+    ex_sfr_dst     <-- decoder.sfr_dst;
+    ex_sfr_src     <-- decoder.sfr_src;
+    ex_mov_op      <-- decoder.mov_op;
+    ex_bit_fn      <-- decoder.bit_fn;
+    ex_bit_idx     <-- decoder.bit_idx;
+    ex_imm         <-- decoder.imm;
+    ex_sys_arg     <-- decoder.sys_arg;
+    ex_use_imm     <-- decoder.use_imm;
+    ex_timed       <-- decoder.timed;
+    ex_ser         <-- decoder.ser;
+    ex_cnt         <-- decoder.cnt;
+    ex_cnt_raw_lsb <-- decoder.cnt_raw_lsb;
+    ex_out_dst     <-- decoder.out_dst;
+    ex_in_src      <-- decoder.in_src;
+    ex_io_op       <-- decoder.io_op;
+    ex_set_dir     <-- decoder.set_dir;
+    ex_set_hi      <-- decoder.set_hi;
+    ex_fifo_block  <-- decoder.fifo_block;
+    ex_fifo_cond   <-- decoder.fifo_cond;
+    ex_wait_mode   <-- decoder.wait_mode;
+    ex_wait_pol    <-- decoder.wait_pol;
+    ex_wait_src    <-- decoder.wait_src;
+    ex_wait_src_b  <-- decoder.wait_src_b;
+    ex_wait_tmo_en <-- decoder.wait_tmo_en;
+    ex_wait_sync   <-- decoder.wait_sync;
+    ex_loop_use_x  <-- decoder.loop_use_x;
+    ex_loop_cnt    <-- decoder.loop_cnt;
+    ex_loop_len    <-- decoder.loop_len;
 
-    s3_is_sys  <-- dec.is_sys;
-    s3_is_jmp  <-- dec.is_jmp;
-    s3_is_call <-- dec.is_call;
-    s3_is_ret  <-- dec.is_ret;
-    s3_is_wait <-- dec.is_wait;
-    s3_is_out  <-- dec.is_out;
-    s3_is_in   <-- dec.is_in;
-    s3_is_set  <-- dec.is_set;
-    s3_is_mov  <-- dec.is_mov;
-    s3_is_push <-- dec.is_push;
-    s3_is_pull <-- dec.is_pull;
-    s3_is_ldi  <-- dec.is_ldi;
-    s3_is_alu  <-- dec.is_alu;
-    s3_is_bit  <-- dec.is_bit;
-    s3_is_xchg <-- dec.is_xchg;
-    s3_is_loop <-- dec.is_loop;
+    ex_is_sys  <-- decoder.is_sys;
+    ex_is_jmp  <-- decoder.is_jmp;
+    ex_is_call <-- decoder.is_call;
+    ex_is_ret  <-- decoder.is_ret;
+    ex_is_wait <-- decoder.is_wait;
+    ex_is_out  <-- decoder.is_out;
+    ex_is_in   <-- decoder.is_in;
+    ex_is_set  <-- decoder.is_set;
+    ex_is_mov  <-- decoder.is_mov;
+    ex_is_push <-- decoder.is_push;
+    ex_is_pull <-- decoder.is_pull;
+    ex_is_ldi  <-- decoder.is_ldi;
+    ex_is_alu  <-- decoder.is_alu;
+    ex_is_bit  <-- decoder.is_bit;
+    ex_is_link <-- decoder.is_link;
+    ex_is_xchg <-- decoder.is_xchg;
+    ex_is_loop <-- decoder.is_loop;
 
-    s3_rs       <-- rf.rs_val;
-    s3_rt       <-- rf.rt_val;
-    s3_x        <-- rf.x_val;
-    s3_y        <-- rf.y_val;
-    s3_sfr      <-- s2_sfr_val;
-    s3_br_taken <-- br.taken;
-    s3_dec_x    <-- br.dec_x;
-    s3_dec_y    <-- br.dec_y;
+    ex_rs       <-- regfile.rs_val;
+    ex_rt       <-- regfile.rt_val;
+    ex_x        <-- regfile.x_val;
+    ex_y        <-- regfile.y_val;
+    ex_sfr      <-- id_sfr;
+    ex_br_taken <-- branch_unit.taken;
+    ex_decr_x   <-- branch_unit.decr_x;
+    ex_decr_y   <-- branch_unit.decr_y;
+
+    if_ (ex_issue &: ex_is_irq) [
+      host_irq <-- vdd;
+    ] @@ elif i.host_irq_clr [
+      host_irq <-- gnd;
+    ] [];
 
     proc (List.init 4 ~f:(fun l ->
-      let is_s3 = lane_match s3_lane l in
-      let norm  = is_s3 &: s3_issue in
-      let comm  = is_s3 &: s3_commit in
-      let mov_wr addr = norm &: s3_is_mov.value &: (s3_sfr_dst.value ==:. addr) in
-      let imm_pin = norm &: ~:(s3_at.value) &: (s3_is_set.value |: s3_out_pins |: s3_out_dir |: s3_is_xchg.value) in
-      let fire    = tports.(l).at_fire in
+      let is_ex_lane  = lane_match ex_lane l in
+      let lane_issue  = is_ex_lane &: ex_issue in
+      let lane_commit = is_ex_lane &: ex_commit in
+      let mov_wr addr = lane_issue &: ex_is_mov.value &: (ex_sfr_dst.value ==:. addr) in
+      let imm_pin     = lane_issue &: ~:(ex_timed.value) &: ~:(ex_ser.value) &: (ex_is_set.value |: ex_out_pins |: ex_out_dir |: ex_is_xchg.value) in
+      let at_fire     = tports.(l).at_fire in
 
       let out_next =
         let p0 = pin_out.(l).value in
-        let p1 = mux2 comm ((p0 &: ~:ss_mask) |: (ss_val &: ss_mask)) p0 in
-        let p2 = mux2 (mov_wr 10) mov_res (mux2 (imm_pin &: ~:s3_pin_dir) ((p1 &: ~:s3_pin_mask) |: (s3_pin_val &: s3_pin_mask)) p1) in
-        mux2 (fire &: ~:(tports.(l).at_dir)) ((p2 &: ~:(tports.(l).at_mask)) |: (tports.(l).at_val &: tports.(l).at_mask)) p2
+        let p1 = mux2 lane_commit ((p0 &: ~:side_mask) |: (side_val &: side_mask)) p0 in
+        let p2 = mux2 (mov_wr 10) mov_result (mux2 (imm_pin &: ~:ex_pin_dir) ((p1 &: ~:ex_pin_mask) |: (ex_pin_val &: ex_pin_mask)) p1) in
+        let p3 = mux2 (at_fire &: ~:(tports.(l).at_dir)) ((p2 &: ~:(tports.(l).at_mask)) |: (tports.(l).at_val &: tports.(l).at_mask)) p2 in
+        if l < 2 then
+          let ser_out_base = select pincfg0.(l).value 3 0 in
+          let ser_w5       = mux2 sers.(l).diff_en (of_int ~width:5 2) (of_int ~width:5 1) in
+          let ser_bits16   = zero 14 @: ~:(sers.(l).tx_line_bit) @: sers.(l).tx_line_bit in
+          let ser_mask, ser_val = pin_field ~base4:ser_out_base ~w5:ser_w5 ~val16:ser_bits16 in
+          mux2 sers.(l).tx_pin_we ((p3 &: ~:ser_mask) |: (ser_val &: ser_mask)) p3
+        else
+          p3
       in
       let dir_next =
         let d0 = pin_dir.(l).value in
-        let d1 = mux2 (mov_wr 11) mov_res (mux2 (imm_pin &: s3_pin_dir) ((d0 &: ~:s3_pin_mask) |: (s3_pin_val &: s3_pin_mask)) d0) in
-        mux2 (fire &: tports.(l).at_dir) ((d1 &: ~:(tports.(l).at_mask)) |: (tports.(l).at_val &: tports.(l).at_mask)) d1
+        let d1 = mux2 (mov_wr 11) mov_result (mux2 (imm_pin &: ex_pin_dir) ((d0 &: ~:ex_pin_mask) |: (ex_pin_val &: ex_pin_mask)) d0) in
+        mux2 (at_fire &: tports.(l).at_dir) ((d1 &: ~:(tports.(l).at_mask)) |: (tports.(l).at_val &: tports.(l).at_mask)) d1
       in
 
       proc [
         pin_out.(l) <-- out_next;
         pin_dir.(l) <-- dir_next;
-        when_ (mov_wr 29) [ pincfg0.(l) <-- mov_res ];
-        when_ (mov_wr 30) [ pincfg1.(l) <-- mov_res ];
+        when_ (mov_wr 29) [ pincfg0.(l) <-- mov_result ];
+        when_ (mov_wr 30) [ pincfg1.(l) <-- mov_result ];
 
-        when_ (is_s3 &: s3_at_defer_block) [
-          at_wait.(l)    <-- vdd;
-          at_delay.(l)   <-- s3_delay.value;
-          at_sideset.(l) <-- s3_sideset.value;
-          at_cnt5.(l)    <-- s3_cnt5.value;
-          at_in_src.(l)  <-- s3_in_src.value;
-          at_io_op.(l)   <-- s3_io_op.value;
-          at_is_xchg.(l) <-- s3_is_xchg.value;
+        when_ (is_ex_lane &: (ex_parks |: waits.(l).arm_park)) [
+          park_delay.(l)   <-- ex_delay.value;
+          park_sideset.(l) <-- ex_sideset.value;
+        ];
+
+        when_ (is_ex_lane &: ex_parks) [
+          at_parked.(l)    <-- vdd;
+          park_cnt.(l)     <-- ex_cnt.value;
+          park_in_src.(l)  <-- ex_in_src.value;
+          park_io_op.(l)   <-- ex_io_op.value;
+          park_is_xchg.(l) <-- ex_is_xchg.value;
         ];
 
         if_ tports.(l).at_wake [
-          at_wait.(l) <-- gnd;
-          at_rdy.(l)  <-- vdd;
-        ] @@ elif comm [
-          at_rdy.(l)  <-- gnd;
+          at_parked.(l) <-- gnd;
+          at_replay.(l) <-- vdd;
+        ] @@ elif waits.(l).wake [
+          at_replay.(l) <-- vdd;
+        ] @@ elif lane_commit [
+          at_replay.(l) <-- gnd;
         ] [];
+
+        (if l < 2 then
+           let ser_defer = lane_issue &: ex_is_ser_op &: ex_timed.value &: ~:(tports.(l).at_due) in
+           if_ (tports.(l).at_fire &: at_ser_pend.(l).value) [
+             at_ser_pend.(l) <-- gnd;
+           ] @@ elif ser_defer [
+             at_ser_pend.(l) <-- vdd;
+             at_ser_tx.(l)   <-- (ex_is_out.value |: ex_is_xchg.value);
+             at_ser_rx.(l)   <-- (ex_is_in.value  |: ex_is_xchg.value);
+             at_ser_cnt.(l)  <-- ex_cnt.value;
+             at_ser_op.(l)   <-- mux2 ex_is_xchg.value (zero 2) ex_io_op.value;
+           ] []
+         else
+           proc []);
       ]));
   ];
 
   { O.
-    lane_out    = List.init 4 ~f:(fun l -> pin_out.(l).value);
-    lane_dir    = List.init 4 ~f:(fun l -> pin_dir.(l).value);
-    h_imem_dout = imem.rd_data;
-    h_rx_dout   = mux i.h_fifo_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).rd_data));
-    rx_rdy      = concat_lsb (List.init 4 ~f:(fun l -> ~:(rx_fifos.(l).empty)));
-    tx_rdy      = concat_lsb (List.init 4 ~f:(fun l -> ~:(tx_fifos.(l).full)));
-    lane_en     = concat_lsb (List.init 4 ~f:(fun l -> ctxs.(l).en));
-    lane_hlt    = concat_lsb (List.init 4 ~f:(fun l -> ctxs.(l).hlt));
+    lane_out          = List.init 4 ~f:(fun l -> pin_out.(l).value);
+    lane_dir          = List.init 4 ~f:(fun l -> pin_dir.(l).value);
+    host_imem_rd_data = imem.rd_data;
+    host_rx_data      = mux i.host_fifo_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).rd_data));
+    rx_rdy            = concat_lsb (List.init 4 ~f:(fun l -> ~:(rx_fifos.(l).empty)));
+    tx_rdy            = concat_lsb (List.init 4 ~f:(fun l -> ~:(tx_fifos.(l).full)));
+    lane_en           = concat_lsb (List.init 4 ~f:(fun l -> ctxs.(l).en));
+    lane_halt         = concat_lsb (List.init 4 ~f:(fun l -> ctxs.(l).halt));
+    host_irq          = host_irq.value;
   }

@@ -18,8 +18,8 @@ module I = struct
     rx_rdy  : 'a [@bits 4];
     tx_rdy  : 'a [@bits 4];
 
-    lane_en  : 'a [@bits 4];
-    lane_hlt : 'a [@bits 4];
+    lane_en   : 'a [@bits 4];
+    lane_halt : 'a [@bits 4];
   } [@@deriving hardcaml]
 end
 
@@ -45,6 +45,7 @@ module O = struct
     cfg_halt    : 'a;
     cfg_pc_we   : 'a;
     cfg_pc      : 'a [@bits 10];
+    irq_clr     : 'a;
   } [@@deriving hardcaml]
 end
 
@@ -74,7 +75,6 @@ let create (i : _ I.t) : _ O.t =
   let spec_cs     = Reg_spec.override spec ~clear_to:(ones 2) in
   let spec_no_rst = Reg_spec.create ~clock:i.clk () in
 
-  (* 2-flop input synchronizers + previous SCK tap *)
   let sck_sr  = Variable.reg spec    ~width:3 in
   let cs_sr   = Variable.reg spec_cs ~width:2 in
   let mosi_sr = Variable.reg spec    ~width:2 in
@@ -84,14 +84,12 @@ let create (i : _ I.t) : _ O.t =
   let sck_fall  = bit sck_sr.value 2 &: ~:(bit sck_sr.value 1) in
   let mosi_sync = bit mosi_sr.value 1 in
 
-  (* Bit shifter *)
   let bit_cnt   = Variable.reg spec ~width:3 in
   let rx_shift  = Variable.reg spec ~width:7 in
   let tx_shift  = Variable.reg spec ~width:8 in
   let rx_next   = rx_shift.value @: mosi_sync in
   let byte_done = cs_active &: sck_rise &: (bit_cnt.value ==:. 7) in
 
-  (* FSM, strobes & burst buffers *)
   let sm          = State_machine.create (module State) spec in
   let byte_idx    = Variable.reg spec ~width:3 in
   let imem_we     = Variable.reg spec ~width:1 in
@@ -103,6 +101,7 @@ let create (i : _ I.t) : _ O.t =
   let cfg_en_we   = Variable.reg spec ~width:1 in
   let cfg_halt_we = Variable.reg spec ~width:1 in
   let cfg_pc_we   = Variable.reg spec ~width:1 in
+  let irq_clr     = Variable.reg spec ~width:1 in
 
   let imem_addr = Variable.reg spec_no_rst ~width:10 in
   let data_buf  = Variable.reg spec_no_rst ~width:32 in
@@ -114,12 +113,10 @@ let create (i : _ I.t) : _ O.t =
   let live_status = i.rx_rdy @: i.tx_rdy in
 
   compile [
-    (* Synchronizers *)
     sck_sr  <-- (select sck_sr.value 1 0 @: i.sck);
     cs_sr   <-- (bit cs_sr.value 0 @: i.cs_n);
     mosi_sr <-- (bit mosi_sr.value 0 @: i.mosi);
 
-    (* Bit receive shifter *)
     if_ (~:cs_active) [
       bit_cnt  <-- zero 3;
       rx_shift <-- zero 7;
@@ -128,7 +125,6 @@ let create (i : _ I.t) : _ O.t =
       bit_cnt  <-- bit_cnt.value +:. 1;
     ] [];
 
-    (* Single-cycle pulse defaults *)
     imem_we     <-- gnd;
     imem_re     <-- gnd;
     imem_re_d1  <-- imem_re.value;
@@ -138,8 +134,8 @@ let create (i : _ I.t) : _ O.t =
     cfg_en_we   <-- gnd;
     cfg_halt_we <-- gnd;
     cfg_pc_we   <-- gnd;
+    irq_clr     <-- gnd;
 
-    (* Non-resettable payload captures & auto-increment *)
     when_ (imem_we.value |: imem_re.value) [
       imem_addr <-- imem_addr.value +:. 1;
     ];
@@ -155,7 +151,6 @@ let create (i : _ I.t) : _ O.t =
       data_buf <-- (select data_buf.value 31 8 @: select i.rx_dout 7 0);
     ];
 
-    (* Command & SPI TX shifter *)
     if_ (~:cs_active) [
       sm.set_next Cmd;
       byte_idx <-- zero 3;
@@ -171,7 +166,7 @@ let create (i : _ I.t) : _ O.t =
             byte_idx <-- zero 3;
             switch rx_next [
               of_int ~width:8 0x00, [
-                tx_shift <-- of_int ~width:8 0x43;  (* 'C' *)
+                tx_shift <-- of_int ~width:8 0x43;
                 byte_idx <-- of_int ~width:3 1;
                 sm.set_next Read_id;
               ];
@@ -181,7 +176,8 @@ let create (i : _ I.t) : _ O.t =
               of_int ~width:8 0x04, [ sm.set_next Tx_lane ];
               of_int ~width:8 0x05, [ sm.set_next Rx_lane ];
               of_int ~width:8 0x06, [
-                tx_shift <-- (i.lane_hlt @: i.lane_en);
+                tx_shift <-- (i.lane_halt @: i.lane_en);
+                irq_clr  <-- vdd;
                 sm.set_next Status;
               ];
             ];
@@ -190,13 +186,13 @@ let create (i : _ I.t) : _ O.t =
           Read_id, [
             tx_shift <-- mux byte_idx.value
               [ zero 8;
-                of_int ~width:8 0x68;  (* 'h' *)
-                of_int ~width:8 0x72;  (* 'r' *)
-                of_int ~width:8 0x6F;  (* 'o' *)
-                of_int ~width:8 0x6E;  (* 'n' *)
-                of_int ~width:8 0x49;  (* 'I' *)
-                of_int ~width:8 0x4F;  (* 'O' *)
-                zero 8;                (* '\0' *)
+                of_int ~width:8 0x68;
+                of_int ~width:8 0x72;
+                of_int ~width:8 0x6F;
+                of_int ~width:8 0x6E;
+                of_int ~width:8 0x49;
+                of_int ~width:8 0x4F;
+                zero 8;
               ];
             when_ (byte_idx.value <>:. 7) [
               byte_idx <-- byte_idx.value +:. 1;
@@ -332,4 +328,5 @@ let create (i : _ I.t) : _ O.t =
     cfg_halt    = cfg_halt.value;
     cfg_pc_we   = cfg_pc_we.value;
     cfg_pc      = imem_addr.value;
+    irq_clr     = irq_clr.value;
   }

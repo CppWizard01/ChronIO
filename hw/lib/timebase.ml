@@ -6,9 +6,10 @@ module Global = struct
     type 'a t = {
       clk     : 'a;
       rst     : 'a;
-      evt_set : 'a;
-      evt_clr : 'a;
-      evt_idx : 'a [@bits 3];
+      evt_set      : 'a;
+      evt_clr      : 'a;
+      evt_clr_mask : 'a [@bits 8];
+      evt_idx      : 'a [@bits 3];
       evt_we  : 'a;
       evt_din : 'a [@bits 8];
     } [@@deriving hardcaml]
@@ -27,7 +28,7 @@ module Global = struct
     let evt = Always.Variable.reg spec ~width:8 in
     let ohv = binary_to_onehot i.evt_idx in
     let set_mask = mux2 i.evt_set ohv (zero 8) in
-    let clr_mask = mux2 i.evt_clr ohv (zero 8) in
+    let clr_mask = mux2 i.evt_clr ohv (zero 8) |: i.evt_clr_mask in
     Always.(
       compile [
         time_r <-- time_r.value +:. 1;

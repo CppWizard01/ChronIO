@@ -49,7 +49,7 @@ module O = struct
     pc      : 'a [@bits 10];
     rdy     : 'a;
     en      : 'a;
-    hlt     : 'a;
+    halt    : 'a;
     dly_cnt : 'a [@bits 5];
     z       : 'a;
     c       : 'a;
@@ -63,7 +63,7 @@ let create (i : _ I.t) : _ O.t =
   let spec_no_rst = Reg_spec.create ~clock:i.clk () in
 
   let en          = Variable.reg spec ~width:1 in
-  let hlt         = Variable.reg spec ~width:1 in
+  let halt        = Variable.reg spec ~width:1 in
   let dly_cnt     = Variable.reg spec ~width:5 in
   let pc          = Variable.reg spec ~width:10 in
   let stack       = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:10) in
@@ -78,7 +78,7 @@ let create (i : _ I.t) : _ O.t =
   let t    = Variable.reg spec ~width:1 in
   let late = Variable.reg spec ~width:1 in
 
-  let rdy          = en.value &: ~:(hlt.value) &: (dly_cnt.value ==:. 0) in
+  let rdy          = en.value &: ~:(halt.value) &: (dly_cnt.value ==:. 0) in
   let pc_p1        = pc.value +:. 1 in
   let loop_end_hit = loop_active.value &: (pc.value ==: loop_end.value) in
   let loop_wrap =
@@ -90,14 +90,14 @@ let create (i : _ I.t) : _ O.t =
     when_ i.cfg_en_we [ en <-- i.cfg_en ];
 
     if_ i.cfg_halt_we [
-      hlt <-- i.cfg_halt;
+      halt <-- i.cfg_halt;
     ] @@ elif (i.commit &: i.halt_en) [
-      hlt <-- vdd;
+      halt <-- vdd;
     ] [];
 
     if_ (i.commit &: i.dly_we) [
       dly_cnt <-- i.dly_din;
-    ] @@ elif (i.slot_en &: en.value &: ~:(hlt.value) &: (dly_cnt.value <>:. 0)) [
+    ] @@ elif (i.slot_en &: en.value &: ~:(halt.value) &: (dly_cnt.value <>:. 0)) [
       dly_cnt <-- dly_cnt.value -:. 1;
     ] [];
 
@@ -152,7 +152,7 @@ let create (i : _ I.t) : _ O.t =
     pc      = pc.value;
     rdy;
     en      = en.value;
-    hlt     = hlt.value;
+    halt    = halt.value;
     dly_cnt = dly_cnt.value;
     z       = z.value;
     c       = c.value;

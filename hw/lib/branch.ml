@@ -27,9 +27,9 @@ end
 
 module O = struct
   type 'a t = {
-    taken : 'a;
-    dec_x : 'a;
-    dec_y : 'a;
+    taken  : 'a;
+    decr_x : 'a;
+    decr_y : 'a;
   } [@@deriving hardcaml]
 end
 
@@ -60,8 +60,8 @@ let create (i : _ I.t) : _ O.t =
       ]
   in
 
-  let taken = i.is_jmp &: cond_met in
-  let dec_x = i.is_jmp &: (i.cond ==: Cond.to_signal X_DEC) in
-  let dec_y = i.is_jmp &: (i.cond ==: Cond.to_signal Y_DEC) in
+  let taken  = i.is_jmp &: cond_met in
+  let decr_x = i.is_jmp &: (i.cond ==: Cond.to_signal X_DEC) in
+  let decr_y = i.is_jmp &: (i.cond ==: Cond.to_signal Y_DEC) in
 
-{ O. taken; dec_x; dec_y }
+{ O. taken; decr_x; decr_y }

@@ -14,6 +14,7 @@ module I = struct
 
     spi_miso    : 'a;
     spi_miso_oe : 'a;
+    host_irq    : 'a;
   } [@@deriving hardcaml]
 end
 
@@ -51,7 +52,11 @@ let create (i : _ I.t) : _ O.t =
   let uio_out_comb = reduce ~f:( |: ) (List.map lane_outputs ~f:(fun (_, x, _) -> x)) in
   let uio_oe_comb  = reduce ~f:( |: ) (List.map lane_outputs ~f:(fun (_, _, x) -> x)) in
 
-  let uo_comb = (select uo_lanes 7 1) @: (mux2 i.spi_miso_oe i.spi_miso (bit uo_lanes 0)) in
+  let uo_comb =
+    select uo_lanes 7 2
+    @: (bit uo_lanes 1 |: i.host_irq)
+    @: mux2 i.spi_miso_oe i.spi_miso (bit uo_lanes 0)
+  in
   
   let uo_out  = reg spec uo_comb in
   let uio_out = reg spec uio_out_comb in
