@@ -9,9 +9,9 @@ let emit_decode () =
   let module C = Circuit.With_interface (Decode.I) (Decode.O) in
   Rtl.print Verilog (C.create_exn ~name:"chronio_decode" Decode.create)
 
-let emit_branch () =
-  let module C = Circuit.With_interface (Branch.I) (Branch.O) in
-  Rtl.print Verilog (C.create_exn ~name:"chronio_branch" Branch.create)
+let emit_jump () =
+  let module C = Circuit.With_interface (Jump.I) (Jump.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_jump" Jump.create)
 
 let emit_top () =
   let module C = Circuit.With_interface (Tt_um_chronio.I) (Tt_um_chronio.O) in
@@ -30,7 +30,7 @@ let () =
   | "top" | "tt_um_chronio" -> emit_top ()
   | "alu" -> emit_alu ()
   | "decode" -> emit_decode ()
-  | "branch" -> emit_branch ()
+  | "jump" -> emit_jump ()
   | other ->
-    Printf.eprintf "Unknown target: %s (expected: top | alu | decode | branch)\n" other;
+    Printf.eprintf "Unknown target: %s (expected: top | alu | decode | jump)\n" other;
     exit 1

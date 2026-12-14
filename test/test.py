@@ -9,7 +9,7 @@ from cocotb.triggers import ClockCycles
 @cocotb.test()
 async def test_passthrough(dut):
     dut._log.info("Start")
-    cocotb.start_soon(Clock(dut.clk, 34, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, 50, unit="ns").start())
 
     dut.ena.value = 1
     dut.ui_in.value = 0x02

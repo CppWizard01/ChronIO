@@ -121,8 +121,8 @@ let create (i : _ I.t) : _ O.t =
   in
 
   let ctx_commit_w    = Array.init 4 ~f:(fun _ -> wire 1) in
-  let ctx_branch_w    = wire 1 in
-  let ctx_branch_pc_w = wire 10 in
+  let ctx_jmp_w       = wire 1 in
+  let ctx_jmp_pc_w    = wire 10 in
   let ctx_call_w      = wire 1 in
   let ctx_call_pc_w   = wire 10 in
   let ctx_ret_w       = wire 1 in
@@ -229,8 +229,8 @@ let create (i : _ I.t) : _ O.t =
           cfg_halt    = i.cfg_halt;
           cfg_pc_we   = i.cfg_pc_we &: is_cfg_lane;
           cfg_pc      = i.cfg_pc;
-          br_en       = ctx_branch_w;
-          br_pc       = ctx_branch_pc_w;
+          br_en       = ctx_jmp_w;
+          br_pc       = ctx_jmp_pc_w;
           call_en     = ctx_call_w;
           call_pc     = ctx_call_pc_w;
           ret_en      = ctx_ret_w;
@@ -474,9 +474,9 @@ let create (i : _ I.t) : _ O.t =
   let id_ser_busy = pick_link_1 sers.(0).busy sers.(1).busy in
   let id_crc_ok   = pick_link_1 crcs.(0).crc_ok crcs.(1).crc_ok in
 
-  let branch_unit =
-    Branch.create
-      { Branch.I.
+  let jump_unit =
+    Jump.create
+      { Jump.I.
         is_jmp   = decoder.is_jmp;
         cond     = decoder.subop;
         pin_sel  = decoder.pin_sel;
@@ -622,7 +622,7 @@ let create (i : _ I.t) : _ O.t =
   let ex_x        = Variable.reg spec_no_rst ~width:16 in
   let ex_y        = Variable.reg spec_no_rst ~width:16 in
   let ex_sfr      = Variable.reg spec_no_rst ~width:16 in
-  let ex_br_taken = Variable.reg spec_no_rst ~width:1 in
+  let ex_jmp_taken = Variable.reg spec_no_rst ~width:1 in
   let ex_decr_x   = Variable.reg spec_no_rst ~width:1 in
   let ex_decr_y   = Variable.reg spec_no_rst ~width:1 in
 
@@ -783,8 +783,8 @@ let create (i : _ I.t) : _ O.t =
   event_we_w   <== (ex_issue &: ex_is_mov.value &: (ex_sfr_dst.value ==:. 25));
   event_data_w <== select mov_result 7 0;
 
-  ctx_branch_w    <== (~:ex_at_replay &: ((ex_is_jmp.value &: ex_br_taken.value) |: ex_out_pc));
-  ctx_branch_pc_w <== mux2 ex_out_pc (select ex_osr_data 9 0) ex_target;
+  ctx_jmp_w       <== (~:ex_at_replay &: ((ex_is_jmp.value &: ex_jmp_taken.value) |: ex_out_pc));
+  ctx_jmp_pc_w    <== mux2 ex_out_pc (select ex_osr_data 9 0) ex_target;
   ctx_call_w      <== (~:ex_at_replay &: ex_is_call.value);
   ctx_call_pc_w   <== ex_target;
   ctx_ret_w       <== (~:ex_at_replay &: ex_is_ret.value);
@@ -971,10 +971,10 @@ let create (i : _ I.t) : _ O.t =
     ex_rt       <-- regfile.rt_val;
     ex_x        <-- regfile.x_val;
     ex_y        <-- regfile.y_val;
-    ex_sfr      <-- id_sfr;
-    ex_br_taken <-- branch_unit.taken;
-    ex_decr_x   <-- branch_unit.decr_x;
-    ex_decr_y   <-- branch_unit.decr_y;
+    ex_sfr       <-- id_sfr;
+    ex_jmp_taken <-- jump_unit.taken;
+    ex_decr_x    <-- jump_unit.decr_x;
+    ex_decr_y    <-- jump_unit.decr_y;
 
     if_ (ex_issue &: ex_is_irq) [
       host_irq <-- vdd;

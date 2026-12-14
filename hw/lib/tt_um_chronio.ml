@@ -76,9 +76,9 @@ let create (i : _ I.t) : _ O.t =
       }
   in
 
-  let pmux =
-    Pinmux.create
-      { Pinmux.I.
+  let gpio =
+    Gpio_ctrl.create
+      { Gpio_ctrl.I.
         clk         = i.clk;
         rst;
         ui_in       = i.ui_in;
@@ -91,8 +91,8 @@ let create (i : _ I.t) : _ O.t =
       }
   in
 
-  pins_in_w   <== pmux.pins_in;
-  pins_prev_w <== pmux.pins_prev;
+  pins_in_w   <== gpio.pins_in;
+  pins_prev_w <== gpio.pins_prev;
   imem_dout_w <== core.host_imem_rd_data;
   rx_dout_w   <== core.host_rx_data;
   rx_rdy_w    <== core.rx_rdy;
@@ -101,7 +101,7 @@ let create (i : _ I.t) : _ O.t =
   lane_halt_w <== core.lane_halt;
 
   { O.
-    uo_out  = pmux.uo_out;
-    uio_out = pmux.uio_out;
-    uio_oe  = pmux.uio_oe;
+    uo_out  = gpio.uo_out;
+    uio_out = gpio.uio_out;
+    uio_oe  = gpio.uio_oe;
   }

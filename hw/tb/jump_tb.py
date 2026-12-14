@@ -15,7 +15,7 @@ X_DEC = COND_CODES["X_DEC"]
 Y_DEC = COND_CODES["Y_DEC"]
 
 
-async def _check_branch(
+async def _check_jump(
     dut, label: str, *, is_jmp: int, cond: int, pin_sel: int, evt_sel: int,
     has_link: int, z: int, c: int, t: int, osre: int, rxf: int, txe: int,
     ser_busy: int, crc_ok: int, x: int, y: int, pins: int, evt: int,
@@ -72,12 +72,12 @@ async def _check_branch(
 
 
 @cocotb.test()
-async def branch_tb(dut):
+async def jump_tb(dut):
     for cond in range(16):
         for is_jmp in (0, 1):
             for has_link in (0, 1):
                 for xy in (0, 1, 0xFFFF):
-                    await _check_branch(
+                    await _check_jump(
                         dut, "Sweep",
                         is_jmp=is_jmp, cond=cond, pin_sel=cond & 0xF, evt_sel=cond & 7,
                         has_link=has_link, z=1, c=1, t=1, osre=1, rxf=1, txe=1,
@@ -85,14 +85,14 @@ async def branch_tb(dut):
                     )
 
     for pin_sel in range(16):
-        await _check_branch(
+        await _check_jump(
             dut, f"Pin {pin_sel}",
             is_jmp=1, cond=COND_CODES["PIN"], pin_sel=pin_sel, evt_sel=0,
             has_link=1, z=0, c=0, t=0, osre=0, rxf=0, txe=0,
             ser_busy=0, crc_ok=0, x=0, y=0, pins=1 << pin_sel, evt=0,
         )
     for evt_sel in range(8):
-        await _check_branch(
+        await _check_jump(
             dut, f"Evt {evt_sel}",
             is_jmp=1, cond=COND_CODES["EVT"], pin_sel=0, evt_sel=evt_sel,
             has_link=1, z=0, c=0, t=0, osre=0, rxf=0, txe=0,
@@ -101,7 +101,7 @@ async def branch_tb(dut):
 
     rng = random.Random(0xB4A4C4)
     for i in range(2000):
-        await _check_branch(
+        await _check_jump(
             dut, f"Rand {i}",
             is_jmp=rng.randint(0, 1),
             cond=rng.randint(0, 15),

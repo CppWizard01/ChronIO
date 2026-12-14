@@ -64,4 +64,8 @@ let create (i : _ I.t) : _ O.t =
   let decr_x = i.is_jmp &: (i.cond ==: Cond.to_signal X_DEC) in
   let decr_y = i.is_jmp &: (i.cond ==: Cond.to_signal Y_DEC) in
 
-{ O. taken; decr_x; decr_y }
+{ O. 
+    taken; 
+    decr_x; 
+    decr_y 
+}
