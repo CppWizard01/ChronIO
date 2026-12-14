@@ -65,6 +65,10 @@ let pin_field ~base4 ~w5 ~val16 =
 
 let lane_match lane_sig l = lane_sig ==:. l
 
+let pick_in_src ~src4 ~pins ~osr_data ~tstamp =
+  let lo = mux (select src4 1 0) [ pins; zero 16; ones 16; osr_data ] in
+  mux2 (bit src4 2) (mux2 (select src4 1 0 ==:. 0) tstamp (zero 16)) lo
+
 let create (i : _ I.t) : _ O.t =
   let spec        = Reg_spec.create ~clock:i.clk ~clear:i.rst () in
   let spec_no_rst = Reg_spec.create ~clock:i.clk () in
@@ -461,36 +465,14 @@ let create (i : _ I.t) : _ O.t =
   let id_z         = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).z)) in
   let id_c         = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).c)) in
   let id_t         = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).t)) in
-  let id_late      = mux id_lane (List.init 4 ~f:(fun l -> ctxs.(l).late)) in
-  let id_osr       = mux id_lane (List.init 4 ~f:(fun l -> shifters.(l).osr)) in
-  let id_isr       = mux id_lane (List.init 4 ~f:(fun l -> shifters.(l).isr)) in
   let id_osr_empty = mux id_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_empty)) in
   let id_rx_full   = mux id_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).full)) in
   let id_tx_empty  = mux id_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).empty)) in
-  let id_tx_level  = mux id_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).level)) in
-  let id_rx_level  = mux id_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).level)) in
-  let id_tx_head   = mux id_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).rd_data)) in
-  let id_pin_dir   = mux id_lane (List.init 4 ~f:(fun l -> pin_dir.(l).value)) in
-  let id_tcmp      = mux id_lane (List.init 4 ~f:(fun l -> tports.(l).tcmp)) in
-  let id_tstamp    = mux id_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
-  let id_tmo       = mux id_lane (List.init 4 ~f:(fun l -> waits.(l).tmo)) in
-  let id_tper      = mux id_lane (List.init 4 ~f:(fun l -> tports.(l).tper)) in
-  let id_pincfg0   = mux id_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
-  let id_pincfg1   = mux id_lane (List.init 4 ~f:(fun l -> pincfg1.(l).value)) in
+  let id_evt_sel   = mux id_lane (List.init 4 ~f:(fun l -> select pincfg1.(l).value 15 13)) in
 
   let pick_link_1 s0 s1 = id_has_link &: mux2 (bit id_lane 0) s1 s0 in
-  let pick_link_16 s0 s1 = mux2 id_has_link (mux2 (bit id_lane 0) s1 s0) (zero 16) in
-
   let id_ser_busy = pick_link_1 sers.(0).busy sers.(1).busy in
   let id_crc_ok   = pick_link_1 crcs.(0).crc_ok crcs.(1).crc_ok in
-  let id_crcl     = pick_link_16 crcs.(0).crcl crcs.(1).crcl in
-  let id_crch     = pick_link_16 crcs.(0).crch crcs.(1).crch in
-  let id_polyl    = pick_link_16 crcs.(0).polyl crcs.(1).polyl in
-  let id_polyh    = pick_link_16 crcs.(0).polyh crcs.(1).polyh in
-  let id_serdiv   = pick_link_16 sers.(0).serdiv sers.(1).serdiv in
-  let id_sercfg   = pick_link_16 sers.(0).sercfg sers.(1).sercfg in
-  let id_lccfg    = pick_link_16 sers.(0).lccfg sers.(1).lccfg in
-  let id_crcchk   = pick_link_16 crcs.(0).crcchk crcs.(1).crcchk in
 
   let branch_unit =
     Branch.create
@@ -498,7 +480,7 @@ let create (i : _ I.t) : _ O.t =
         is_jmp   = decoder.is_jmp;
         cond     = decoder.subop;
         pin_sel  = decoder.pin_sel;
-        evt_sel  = select id_pincfg1 15 13;
+        evt_sel  = id_evt_sel;
         has_link = id_has_link;
         z        = id_z;
         c        = id_c;
@@ -515,42 +497,72 @@ let create (i : _ I.t) : _ O.t =
       }
   in
 
-  let id_status =
-    gnd @: id_rx_level @: gnd @: id_tx_level @: zero 2 @: id_crc_ok @: id_ser_busy @: id_late @: id_t @: id_c @: id_z
+  let sfr_hi = select decoder.sfr_src 4 3 in
+  let sfr_lo = select decoder.sfr_src 2 0 in
+
+  let lane_sfr l =
+    let lane_status =
+      gnd
+      @: rx_fifos.(l).level
+      @: gnd
+      @: tx_fifos.(l).level
+      @: zero 2
+      @: (if l < 2 then crcs.(l).crc_ok else gnd)
+      @: (if l < 2 then sers.(l).busy else gnd)
+      @: ctxs.(l).late
+      @: ctxs.(l).t
+      @: ctxs.(l).c
+      @: ctxs.(l).z
+    in
+    let grp1 =
+      mux sfr_lo
+        [ shifters.(l).osr;
+          shifters.(l).isr;
+          zero 16;
+          pin_dir.(l).value;
+          zero 16;
+          tports.(l).tcmp;
+          tports.(l).tstamp;
+          waits.(l).tmo;
+        ]
+    in
+    let grp2 =
+      if l < 2 then
+        mux sfr_lo
+          [ tx_fifos.(l).rd_data;
+            crcs.(l).crcl;
+            crcs.(l).crch;
+            crcs.(l).polyl;
+            crcs.(l).polyh;
+            sers.(l).serdiv;
+            sers.(l).sercfg;
+            sers.(l).lccfg;
+          ]
+      else
+        mux2 (sfr_lo ==:. 0) tx_fifos.(l).rd_data (zero 16)
+    in
+    let grp3 =
+      mux sfr_lo
+        [ lane_status;
+          zero 16;
+          tports.(l).tper;
+          (if l < 2 then crcs.(l).crcchk else zero 16);
+          zero 16;
+          pincfg0.(l).value;
+          pincfg1.(l).value;
+          zero 16;
+        ]
+    in
+    mux2 (bit sfr_hi 1) (mux2 (bit sfr_hi 0) grp3 grp2) grp1
   in
 
+  let id_lane_sfr = mux id_lane (List.init 4 ~f:lane_sfr) in
   let id_sfr =
-    let is_gpr = select decoder.sfr_src 4 3 ==:. 0 in
-    let named_sfr =
-      mux decoder.sfr_src
-        (List.init 32 ~f:(fun idx ->
-           match idx with
-           | 8  -> id_osr
-           | 9  -> id_isr
-           | 10 -> i.pins_in
-           | 11 -> id_pin_dir
-           | 12 -> timebase.time
-           | 13 -> id_tcmp
-           | 14 -> id_tstamp
-           | 15 -> id_tmo
-           | 16 -> id_tx_head
-           | 17 -> id_crcl
-           | 18 -> id_crch
-           | 19 -> id_polyl
-           | 20 -> id_polyh
-           | 21 -> id_serdiv
-           | 22 -> id_sercfg
-           | 23 -> id_lccfg
-           | 24 -> id_status
-           | 25 -> zero 8 @: timebase.evt
-           | 26 -> id_tper
-           | 27 -> id_crcchk
-           | 28 -> zero 14 @: id_lane
-           | 29 -> id_pincfg0
-           | 30 -> id_pincfg1
-           | _  -> zero 16))
-    in
-    mux2 is_gpr regfile.rs_val named_sfr
+    mux2 (sfr_hi ==:. 0) regfile.rs_val
+      (mux2 (decoder.sfr_src ==:. 10) i.pins_in
+        (mux2 (decoder.sfr_src ==:. 12) timebase.time
+          (mux2 (decoder.sfr_src ==:. 25) (zero 8 @: timebase.evt)
+            (mux2 (decoder.sfr_src ==:. 28) (zero 14 @: id_lane) id_lane_sfr))))
   in
 
   let ex_valid       = Variable.reg spec ~width:1 in
@@ -626,7 +638,7 @@ let create (i : _ I.t) : _ O.t =
   let ex_at_busy   = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).at_busy)) in
   let ex_tstamp    = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
   let ex_pincfg0   = mux ex_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
-  let ex_pincfg1   = mux ex_lane (List.init 4 ~f:(fun l -> pincfg1.(l).value)) in
+  let ex_pincfg1   = mux ex_lane (List.init 4 ~f:(fun l -> select pincfg1.(l).value 10 0)) in
   let ex_at_replay = mux ex_lane (List.init 4 ~f:(fun l -> at_replay.(l).value)) in
   let ex_ser_busy  = ~:(bit ex_lane 1) &: mux2 (bit ex_lane 0) sers.(1).busy sers.(0).busy in
   let ex_wait_park = mux ex_lane (List.init 4 ~f:(fun l -> waits.(l).arm_park)) in
@@ -741,17 +753,8 @@ let create (i : _ I.t) : _ O.t =
   let side_mask = mux2 side_en side_mask_raw (zero 16) in
 
   let ex_in_pins = rot_right16 i.pins_in in_base in
-  let ex_in_raw =
-    mux ex_in_src.value
-      (List.init 16 ~f:(fun k ->
-         match k with
-         | 0 -> ex_in_pins
-         | 2 -> ones 16
-         | 3 -> ex_osr_data
-         | 4 -> ex_tstamp
-         | _ -> zero 16))
-  in
-  let ex_in_val = mux2 (~:(ex_is_xchg.value) &: (ex_io_op.value ==:. 2)) ~:ex_in_raw ex_in_raw in
+  let ex_in_raw  = pick_in_src ~src4:ex_in_src.value ~pins:ex_in_pins ~osr_data:ex_osr_data ~tstamp:ex_tstamp in
+  let ex_in_val  = mux2 (~:(ex_is_xchg.value) &: (ex_io_op.value ==:. 2)) ~:ex_in_raw ex_in_raw in
 
   let mov_gpr_we  = ex_is_mov.value &: (select ex_sfr_dst.value 4 3 ==:. 0) in
   let bit_gpr_we  = ex_is_bit.value &: (ex_bit_fn.value <>:. 3) in
@@ -830,17 +833,8 @@ let create (i : _ I.t) : _ O.t =
     let wake = tports.(l).at_wake in
     let replay_in_base = select pincfg0.(l).value 7 4 in
     let replay_pins = rot_right16 i.pins_in replay_in_base in
-    let replay_raw =
-      mux park_in_src.(l).value
-        (List.init 16 ~f:(fun k ->
-           match k with
-           | 0 -> replay_pins
-           | 2 -> ones 16
-           | 3 -> shifters.(l).osr_out_data
-           | 4 -> tports.(l).tstamp
-           | _ -> zero 16))
-    in
-    let replay_val = mux2 (~:(park_is_xchg.(l).value) &: (park_io_op.(l).value ==:. 2)) ~:replay_raw replay_raw in
+    let replay_raw  = pick_in_src ~src4:park_in_src.(l).value ~pins:replay_pins ~osr_data:shifters.(l).osr_out_data ~tstamp:tports.(l).tstamp in
+    let replay_val  = mux2 (~:(park_is_xchg.(l).value) &: (park_io_op.(l).value ==:. 2)) ~:replay_raw replay_raw in
 
     let ser_tx_pull   = if l < 2 then sers.(l).tx_pull   else gnd in
     let ser_osr_shift = if l < 2 then sers.(l).osr_shift else gnd in

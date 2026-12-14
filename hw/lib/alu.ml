@@ -50,11 +50,11 @@ let create (i : _ I.t) : _ O.t =
   let par_y = (zero 15) @: (tree ~arity:2 ~f:(reduce ~f:( ^: )) (bits_lsb i.a)) in
 
   let lsb_a   = select i.a 7 0 in
-  let brev8_y = (zero 8) @: (bits_lsb lsb_a |> concat_msb) in
+  let brev8_y = (zero 8) @: (concat_msb (bits_lsb lsb_a)) in
 
   (* SHL SHR ASR ROL ROR : 5*)
 
-  let bitrev s = bits_lsb s |> concat_msb in
+  let bitrev s = concat_msb (bits_lsb s) in
 
   let sh_amt = select i.b 3 0 in
 
