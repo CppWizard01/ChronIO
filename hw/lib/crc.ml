@@ -48,13 +48,15 @@ let create (i : _ I.t) : _ O.t =
   let crc_ok = Variable.reg spec    ~width:1 in
   let busy   = Variable.reg spec    ~width:1 in
 
-  let hi_data   = Variable.reg spec_no_rst ~width:8 in
-  let hi_cnt_m1 = Variable.reg spec_no_rst ~width:3 in
+  let rem_data = Variable.reg spec_no_rst ~width:10 in
+  let rem_cnt  = Variable.reg spec_no_rst ~width:4 in
 
-  let feed_gt8  = i.feed_cnt >:. 8 in
-  let feed_m1   = select i.feed_cnt 2 0 -:. 1 in
-  let step_idx  = mux2 busy.value hi_cnt_m1.value (mux2 feed_gt8 (of_int ~width:3 7) feed_m1) in
-  let step_data = mux2 busy.value hi_data.value (select i.feed_data 7 0) in
+  let feed_gt6  = i.feed_cnt >:. 6 in
+  let rem_gt6   = rem_cnt.value >:. 6 in
+  let cur_cnt   = mux2 busy.value (gnd @: rem_cnt.value) i.feed_cnt in
+  let cur_gt6   = mux2 busy.value rem_gt6 feed_gt6 in
+  let step_idx  = mux2 cur_gt6 (of_int ~width:3 5) (select cur_cnt 2 0 -:. 1) in
+  let step_data = mux2 busy.value (select rem_data.value 5 0) (select i.feed_data 5 0) in
 
   let crc_step c bit_in =
     let fb = bit c 0 ^: bit_in in
@@ -62,7 +64,7 @@ let create (i : _ I.t) : _ O.t =
   in
 
   let steps_rev, _ =
-    List.fold (List.range 0 8) ~init:([], crc.value) ~f:(fun (acc, cur) k ->
+    List.fold (List.range 0 6) ~init:([], crc.value) ~f:(fun (acc, cur) k ->
       let next = crc_step cur (bit step_data k) in
       next :: acc, next)
   in
@@ -73,16 +75,21 @@ let create (i : _ I.t) : _ O.t =
 
   compile [
     if_ busy.value [
-      crc  <-- stepped_crc;
-      busy <-- gnd;
+      crc <-- stepped_crc;
+      if_ rem_gt6 [
+        rem_data <-- (zero 6 @: select rem_data.value 9 6);
+        rem_cnt  <-- (rem_cnt.value -:. 6);
+      ] [
+        busy <-- gnd;
+      ];
     ] @@ elif i.rst_en [
       crc <-- mux2 i.rst_zero (zero 32) (ones 32);
     ] @@ elif i.feed_en [
       crc <-- stepped_crc;
-      when_ feed_gt8 [
-        busy      <-- vdd;
-        hi_data   <-- select i.feed_data 15 8;
-        hi_cnt_m1 <-- feed_m1;
+      when_ feed_gt6 [
+        busy     <-- vdd;
+        rem_data <-- select i.feed_data 15 6;
+        rem_cnt  <-- select (i.feed_cnt -:. 6) 3 0;
       ];
     ] [
       crc <-- (

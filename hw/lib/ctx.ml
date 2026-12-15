@@ -106,16 +106,8 @@ let create (i : _ I.t) : _ O.t =
     ] @@ elif i.commit [
       if_ i.call_en [
         pc <-- i.call_pc;
-        stack.(0) <-- pc_p1;
-        stack.(1) <-- stack.(0).value;
-        stack.(2) <-- stack.(1).value;
-        stack.(3) <-- stack.(2).value;
       ] @@ elif i.ret_en [
         pc <-- stack.(0).value;
-        stack.(0) <-- stack.(1).value;
-        stack.(1) <-- stack.(2).value;
-        stack.(2) <-- stack.(3).value;
-        stack.(3) <-- zero 10;
       ] @@ elif i.br_en [
         pc <-- i.br_pc;
       ] @@ elif loop_wrap [
@@ -123,6 +115,20 @@ let create (i : _ I.t) : _ O.t =
       ] [
         pc <-- pc_p1;
       ];
+    ] [];
+
+    when_ i.commit [
+      if_ i.call_en [
+        stack.(0) <-- pc_p1;
+        stack.(1) <-- stack.(0).value;
+        stack.(2) <-- stack.(1).value;
+        stack.(3) <-- stack.(2).value;
+      ] @@ elif i.ret_en [
+        stack.(0) <-- stack.(1).value;
+        stack.(1) <-- stack.(2).value;
+        stack.(2) <-- stack.(3).value;
+        stack.(3) <-- zero 10;
+      ] [];
 
       if_ i.loop_we [
         loop_active <-- (i.loop_cnt >:. 1);
@@ -135,7 +141,7 @@ let create (i : _ I.t) : _ O.t =
           loop_active <-- gnd;
         ];
       ] [];
-    ] [];
+    ];
 
     when_ (i.commit &: i.z_we) [ z <-- i.z_in ];
     when_ (i.commit &: i.c_we) [ c <-- i.c_in ];

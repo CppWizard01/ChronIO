@@ -95,7 +95,7 @@ module Port = struct
     let pend_val = Always.Variable.reg spec_no_rst ~width:16 in
     let delta = tcmp.value -: i.time in
     let delta_neg = msb delta in
-    let at_due = (delta ==:. 0) |: delta_neg in
+    let at_due = (tcmp.value ==: i.time) |: delta_neg in
     let pend_fire = pend_vld.value &: at_due in
     let at_fire = (i.req |: pend_vld.value) &: at_due in
     let at_late = at_fire &: delta_neg in

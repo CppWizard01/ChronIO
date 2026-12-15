@@ -33,13 +33,9 @@ let create (i : _ I.t) : _ O.t =
     
   let c_eff = is_sub ^: (use_c &: i.cin) in
 
-  let ap = gnd @: i.a in
-  let bp = gnd @: b_eff in
-  let cp = zero 16 @: c_eff in
-
-  let sum17 = ap +: bp +: cp in
-  let addr_y = select sum17 15 0 in
-  let addr_c = is_sub ^: bit sum17 16 in
+  let sum18 = (gnd @: i.a @: c_eff) +: (gnd @: b_eff @: c_eff) in
+  let addr_y = select sum18 16 1 in
+  let addr_c = is_sub ^: bit sum18 17 in
 
   (* AND OR XOR TST BREV PAR : 6*)
 

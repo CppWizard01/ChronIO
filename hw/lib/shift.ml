@@ -10,9 +10,11 @@ module I = struct
     msb_first     : 'a;
     isr_msb_first : 'a;
 
-    osr_load      : 'a;
-    osr_shift     : 'a;
-    osr_load_data : 'a [@bits 16];
+    osr_load       : 'a;
+    osr_shift      : 'a;
+    osr_load_data  : 'a [@bits 16];
+    osr_apull      : 'a;
+    osr_apull_data : 'a [@bits 16];
 
     isr_load      : 'a;
     isr_clear     : 'a;
@@ -20,14 +22,14 @@ module I = struct
     isr_load_data : 'a [@bits 16];
     isr_in_data   : 'a [@bits 16];
 
-    cnt5 : 'a [@bits 5];
+    osr_cnt5 : 'a [@bits 5];
+    isr_cnt5 : 'a [@bits 5];
   } [@@deriving hardcaml]
 end
 
 module O = struct
   type 'a t = {
     osr           : 'a [@bits 16];
-    osr_out_data  : 'a [@bits 16];
     isr           : 'a [@bits 16];
     isr_next      : 'a [@bits 16];
 
@@ -54,39 +56,40 @@ let create (i : _ I.t) : _ O.t =
   let osr_empty = msb osr_cnt.value in
   let isr_full  = msb isr_cnt.value in
 
-  let shift_amt = select i.cnt5 3 0 in
-  let shift16   = bit i.cnt5 4 in
-  let inv_shift = zero 4 -: shift_amt in
-
-  let mask =
-    concat_lsb (List.init 16 ~f:(fun k -> shift16 |: (shift_amt >:. k)))
+  let osr_amt = select i.osr_cnt5 3 0 in
+  let osr_s16 = bit i.osr_cnt5 4 in
+  let isr_amt = select i.isr_cnt5 3 0 in
+  let isr_s16 = bit i.isr_cnt5 4 in
+  let isr_inv = zero 4 -: isr_amt in
+  let isr_mask =
+    concat_lsb (List.init 16 ~f:(fun k -> isr_s16 |: (isr_amt >:. k)))
   in
 
-  let osr_src     = mux2 i.osr_load i.osr_load_data osr.value in
-  let osr_cnt_src = mux2 i.osr_load (zero 5) osr_cnt.value in
+  let osr_src     = mux2 i.osr_apull i.osr_apull_data osr.value in
+  let osr_cnt_src = mux2 i.osr_apull (zero 5) osr_cnt.value in
 
-  let shift_dir ~msb_en x =
+  let shift_dir ~msb_en ~amt ~s16 x =
     let x_in    = mux2 msb_en (reverse x) x in
-    let shifted = mux2 shift16 (zero 16) (log_shift srl x_in shift_amt) in
+    let shifted = mux2 s16 (zero 16) (log_shift srl x_in amt) in
     mux2 msb_en (reverse shifted) shifted
   in
 
-  let osr_out_lsb  = osr_src &: mask in
-  let osr_out_msb  = mux2 shift16 osr_src (log_shift srl osr_src inv_shift) in
-  let osr_out_data = mux2 i.msb_first osr_out_msb osr_out_lsb in
-  let osr_next     = shift_dir ~msb_en:i.msb_first osr_src in
+  let osr_next = shift_dir ~msb_en:i.msb_first ~amt:osr_amt ~s16:osr_s16 osr_src in
 
-  let isr_bits      = i.isr_in_data &: mask in
-  let isr_shifted   = shift_dir ~msb_en:i.isr_msb_first isr.value in
-  let isr_in_align  = mux2 shift16 isr_bits (log_shift sll isr_bits inv_shift) in
+  let isr_bits      = i.isr_in_data &: isr_mask in
+  let isr_shifted   = shift_dir ~msb_en:i.isr_msb_first ~amt:isr_amt ~s16:isr_s16 isr.value in
+  let isr_in_align  = mux2 isr_s16 isr_bits (log_shift sll isr_bits isr_inv) in
   let isr_next      = isr_shifted |: mux2 i.isr_msb_first isr_bits isr_in_align in
-  let isr_cnt_next  = sat_add5 isr_cnt.value i.cnt5 in
+  let isr_cnt_next  = sat_add5 isr_cnt.value i.isr_cnt5 in
   let isr_next_full = msb isr_cnt_next in
 
   compile [
     if_ i.osr_shift [
       osr     <-- osr_next;
-      osr_cnt <-- sat_add5 osr_cnt_src i.cnt5;
+      osr_cnt <-- sat_add5 osr_cnt_src i.osr_cnt5;
+    ] @@ elif i.osr_apull [
+      osr     <-- i.osr_apull_data;
+      osr_cnt <-- zero 5;
     ] @@ elif i.osr_load [
       osr     <-- i.osr_load_data;
       osr_cnt <-- zero 5;
@@ -106,7 +109,6 @@ let create (i : _ I.t) : _ O.t =
 
   { O.
     osr = osr.value;
-    osr_out_data;
     isr = isr.value;
     isr_next;
     osr_empty;
