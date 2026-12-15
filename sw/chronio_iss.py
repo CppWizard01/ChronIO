@@ -21,7 +21,6 @@ MASK16 = 0xFFFF
 MASK10 = 0x3FF
 MASK32 = 0xFFFFFFFF
 FIFO_DEPTH = 4
-ETH_CRC32_RESIDUE = 0xDEBB20E3
 
 LINK_SFR_IDS = {SFRS[name] for name in LINK_SFRS}
 C_UPDATE_OPS = {ALU_OPS[k] for k in ("ADD", "SUB", "ADC", "SBC", "CMP")}
@@ -197,7 +196,7 @@ class Lane:
         self.wait_cfg: tuple[str, int, int, int, bool, bool] | None = None
         self.sync8_div = 0
 
-        # Link & .SER state (active on Lanes 0..NUM_LINK_LANES-1)
+        # Link & Line-codec state (active on Lanes 0..NUM_LINK_LANES-1)
         self.link_sfrs: dict[int, int] = {idx: 0 for idx in LINK_SFR_IDS}
         self.link_sfrs[SFRS["CRCL"]] = 0xFFFF
         self.link_sfrs[SFRS["CRCH"]] = 0xFFFF
@@ -208,9 +207,12 @@ class Lane:
         self.rx_ones = 0
         self.tx_last_bit = 1
         self.rx_last_bit = 1
-        self.nrzi_tx = 1
-        self.nrzi_rx = 1
-        self.cdr_phase = 0
+        self.tx_state = 1
+        self.rx_prev = 1
+        self.rx_p0 = 0
+        self.tx_was_stuffed = False
+        self.tx_lut = [0x30] * 4
+        self.rx_lut = 0xAA
         self.stuff_stall = False
 
     # --- Pin Config & Link Helpers ---
@@ -425,111 +427,95 @@ class Lane:
         self.at_blocking = block
         return block
 
-    # --- .SER Engine (Lanes 0..NUM_LINK_LANES-1) ---
+    # --- Line-codec Engine (Lanes 0..NUM_LINK_LANES-1) ---
     def _start_ser(self, p: dict) -> None:
         self.ser_busy = True
+        self.tx_was_stuffed = False
         self.ser_cfg = {
             "kind": p["kind"],      # "OUT", "IN", or "XCHG"
             "rem": p["n"],
             "op": p["op"],
             "div_cnt": max(1, self._link_val("SERDIV")),
             "half": 0,
-            "tx_hold": None,
+            "tx_hold": 0,
         }
 
     def _ser_step_bit(self, cfg: dict) -> None:
         lccfg = self._link_val("LCCFG")
-        lc_mode = lccfg & 0x7          # 0=Raw, 1=NRZI, 2=Manchester
-        stuff_en = bool((lccfg >> 3) & 1)
-        stuff_can = bool((lccfg >> 6) & 1)
+        two_phase = bool(lccfg & 1)
+        stuff_len = (lccfg >> 1) & 0x7
+        stuff_en = stuff_len != 0
+        stuff_same = bool((lccfg >> 6) & 1)
         do_tx = cfg["kind"] in ("OUT", "XCHG")
         do_rx = cfg["kind"] in ("IN", "XCHG")
+        inv_op = cfg["op"] == "INVERT"
 
-        # Manchester shifts at 2 half-bit phases per payload bit
-        if lc_mode == 2:
-            if cfg["half"] == 0:
-                b = self._pop_osr_bits(1) if do_tx else 0
-                if cfg["op"] == "INVERT":
-                    b ^= 1
-                cfg["tx_hold"] = b
-                if do_tx:
-                    self._drive_serial_line(b ^ 1)  # IEEE 802.3 Manchester: 1->01, 0->10
-                cfg["rx_first"] = read_pin_field(self.sim.read_pins(), self._in_base(), 1)
-                cfg["half"] = 1
-                cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
-                return
-            if do_tx:
-                self._drive_serial_line(cfg["tx_hold"])
-            if do_rx:
-                rx_second = read_pin_field(self.sim.read_pins(), self._in_base(), 1)
-                rx_bit = rx_second ^ (1 if cfg["op"] == "INVERT" else 0)
-                self._push_isr_bits(rx_bit, 1, autopush=(cfg["op"] == "AUTOPUSH"))
-            cfg["half"] = 0
-            cfg["rem"] -= 1
-        else:
-            # Handle bit-stuffing insertion on TX when payload threshold is reached
-            if do_tx and stuff_en and self.stuff_stall:
-                stuffed = (self.tx_last_bit ^ 1) if stuff_can else 0
-                self.stuff_stall = False
-                self.tx_ones = 0
-                self.tx_last_bit = stuffed
-                line = (self.nrzi_tx ^ (1 if stuffed == 0 else 0)) if lc_mode == 1 else stuffed
-                self.nrzi_tx = line
-                self._drive_serial_line(line)
-                cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
-                return
+        bit_start = (not two_phase) or (cfg["half"] == 0)
+        bit_end = (not two_phase) or (cfg["half"] == 1)
 
-            if do_tx:
+        tx_stuffed_now = do_tx and stuff_en and self.stuff_stall
+        tx_bit_stuffed = self.tx_was_stuffed if two_phase else tx_stuffed_now
+
+        raw_in = read_pin_field(self.sim.read_pins(), self._in_base(), 1)
+        rx_active = do_rx and (not tx_bit_stuffed)
+        rx_cur_p0 = self.rx_p0 if two_phase else raw_in
+        rx_idx = ((self.rx_prev & 1) << 2) | ((rx_cur_p0 & 1) << 1) | (raw_in & 1)
+        rx_b = ((self.rx_lut >> rx_idx) & 1) ^ (1 if inv_op else 0)
+        rx_drop = stuff_en and (self.rx_ones >= stuff_len)
+
+        if bit_start and do_tx:
+            tx_stuffed_bit = (self.tx_last_bit ^ 1) if stuff_same else 0
+            if tx_stuffed_now:
+                tx_b = 0
+                tx_sym_bit = tx_stuffed_bit
+                next_tx_ones = 0
+                next_stuff_stall = False
+            else:
                 if cfg["op"] == "AUTOPULL" and self.osr_cnt >= 16 and self.tx_fifo:
                     self.osr = self.tx_fifo.popleft()
                     self.osr_cnt = 0
-                tx_bit = self._pop_osr_bits(1)
-                if cfg["op"] == "INVERT":
-                    tx_bit ^= 1
-                if stuff_en:
-                    if stuff_can:
-                        self.tx_ones = (self.tx_ones + 1) if tx_bit == self.tx_last_bit else 1
-                        self.stuff_stall = self.tx_ones >= 5
-                    else:
-                        self.tx_ones = (self.tx_ones + 1) if tx_bit == 1 else 0
-                        self.stuff_stall = self.tx_ones >= 6
-                    self.tx_last_bit = tx_bit
-                if lc_mode == 1:  # NRZI: 0 toggles, 1 holds
-                    if tx_bit == 0:
-                        self.nrzi_tx ^= 1
-                    self._drive_serial_line(self.nrzi_tx)
+                tx_b = self._pop_osr_bits(1) ^ (1 if inv_op else 0)
+                tx_sym_bit = tx_b
+                if stuff_same:
+                    next_tx_ones = (self.tx_ones + 1) if tx_b == self.tx_last_bit else 1
                 else:
-                    self._drive_serial_line(tx_bit)
+                    next_tx_ones = (self.tx_ones + 1) if tx_b else 0
+                next_stuff_stall = stuff_en and (next_tx_ones >= stuff_len)
 
-            if do_rx:
-                raw = read_pin_field(self.sim.read_pins(), self._in_base(), 1)
-                if lc_mode == 1:
-                    rx_bit = 1 if raw == self.nrzi_rx else 0
-                    self.nrzi_rx = raw
-                else:
-                    rx_bit = raw
-                if cfg["op"] == "INVERT":
-                    rx_bit ^= 1
+            entry = (self.tx_lut[self.tx_state] >> (4 if tx_sym_bit else 0)) & 0xF
+            tx_p0 = entry & 1
+            tx_p1 = (entry >> 1) & 1
+            self._drive_serial_line(tx_p0)
+            self.tx_state = (entry >> 2) & 0x3
+            cfg["tx_hold"] = tx_p1
+            self.tx_was_stuffed = tx_stuffed_now
+            self.tx_ones = next_tx_ones
+            self.stuff_stall = next_stuff_stall
+            self.tx_last_bit = tx_sym_bit
+        elif two_phase and cfg["half"] == 1 and do_tx:
+            self._drive_serial_line(cfg["tx_hold"])
 
-                # Drop incoming stuffed bits in destuffer mode
-                drop_stuffed = False
-                if stuff_en:
-                    limit = 5 if stuff_can else 6
-                    if self.rx_ones >= limit:
-                        drop_stuffed = True
-                        self.rx_ones = 0
-                        self.rx_last_bit = rx_bit
-                    elif stuff_can:
-                        self.rx_ones = (self.rx_ones + 1) if rx_bit == self.rx_last_bit else 1
-                        self.rx_last_bit = rx_bit
-                    else:
-                        self.rx_ones = (self.rx_ones + 1) if rx_bit == 1 else 0
+        if two_phase and (cfg["half"] == 0) and do_rx:
+            self.rx_p0 = raw_in
 
-                if not drop_stuffed:
-                    self._push_isr_bits(rx_bit, 1, autopush=(cfg["op"] == "AUTOPUSH"))
-                    cfg["rem"] -= 1
+        if bit_end and rx_active:
+            if not rx_drop:
+                self._push_isr_bits(rx_b, 1, autopush=(cfg["op"] == "AUTOPUSH"))
+            if rx_drop:
+                self.rx_ones = 0
+            elif stuff_same:
+                self.rx_ones = (self.rx_ones + 1) if rx_b == self.rx_last_bit else 1
             else:
-                cfg["rem"] -= 1
+                self.rx_ones = (self.rx_ones + 1) if rx_b else 0
+            self.rx_prev = raw_in
+            self.rx_last_bit = rx_b
+
+        if two_phase:
+            cfg["half"] ^= 1
+
+        payload_done = bit_end and (not tx_bit_stuffed) and ((not do_rx) or (not rx_drop))
+        if payload_done:
+            cfg["rem"] -= 1
 
         if cfg["rem"] <= 0:
             self.ser_busy = False
@@ -557,10 +543,10 @@ class Lane:
             cur0, cur1 = (pins >> base) & 1, (pins >> ((base + 1) & 0xF)) & 1
             prv0 = (prev >> base) & 1
             match pol & 3:
-                case 0: return cur1 == 1 and prv0 == 1 and cur0 == 0  # I2C_START
-                case 1: return cur1 == 1 and prv0 == 0 and cur0 == 1  # I2C_STOP
-                case 2: return cur0 == 0 and cur1 == 0                # USB_SE0
-                case 3: return cur0 != cur1                           # USB_DIFF
+                case 0: return cur1 == 1 and prv0 == 1 and cur0 == 0  # P1_HI_P0_FALL
+                case 1: return cur1 == 1 and prv0 == 0 and cur0 == 1  # P1_HI_P0_RISE
+                case 2: return cur0 == 0 and cur1 == 0                # BOTH_LOW
+                case 3: return cur0 != cur1                           # DIFF
 
         elif mode == "SYNC8":
             return (self.isr & 0xFF) == (((src_b & 0xF) << 4) | (src_a & 0xF))
@@ -611,9 +597,18 @@ class Lane:
                 if (want_rise and prv_c == 0 and cur_c == 1) or (not want_rise and prv_c == 1 and cur_c == 0):
                     self._ser_step_bit(cfg)
             else:
-                cfg["div_cnt"] -= 1
-                if cfg["div_cnt"] <= 0:
+                if cfg["div_cnt"] <= 1:
                     self._ser_step_bit(cfg)
+                else:
+                    dpll_en = bool((self._link_val("LCCFG") >> 4) & 1)
+                    do_rx = cfg["kind"] in ("IN", "XCHG")
+                    raw_in = (self.sim.read_pins() >> self._in_base()) & 1
+                    prv_in = (self.sim.prev_pins >> self._in_base()) & 1
+                    if dpll_en and do_rx and (raw_in != prv_in):
+                        eff = max(1, self._link_val("SERDIV"))
+                        cfg["div_cnt"] = max(1, eff >> 1)
+                    else:
+                        cfg["div_cnt"] -= 1
 
         # 3. Armed WAIT watcher
         if self.waiting and self.wait_cfg is not None:
@@ -859,7 +854,12 @@ class Lane:
                 poly = self._poly32()
                 match fn:
                     case "CRC_RST":
-                        self._crc32_set(0 if (f["cnt"] & 1) else MASK32)
+                        if f["cnt"] & 1:
+                            self._crc32_set(0)
+                        elif (self._link_val("LCCFG") >> 5) & 1:
+                            self._crc32_set(MASK32)
+                        else:
+                            self._crc32_set(0x0000FFFF)
                     case "CRC_REG":
                         crc = self._crc32_get()
                         val = self.regs[f["reg_sel"]]
@@ -879,18 +879,28 @@ class Lane:
                         self._crc32_set(crc)
                     case "CRC_CHK":
                         if (self._link_val("LCCFG") >> 5) & 1:
-                            ok = self._crc32_get() == ETH_CRC32_RESIDUE
+                            expected = (self._link_val("CRCCHKH") << 16) | self._link_val("CRCCHKL")
+                            ok = self._crc32_get() == expected
                         else:
-                            ok = self._link_val("CRCL") == self._link_val("CRCCHK")
+                            ok = self._link_val("CRCL") == self._link_val("CRCCHKL")
                         self.crc_ok = ok
                         self.z = ok
                     case "STUFF_RST":
                         self.tx_ones = self.rx_ones = 0
                         self.tx_last_bit = self.rx_last_bit = 1
-                        self.nrzi_tx = self.nrzi_rx = 1
+                        self.tx_state = 1
+                        self.rx_prev = 1
+                        self.tx_was_stuffed = False
                         self.stuff_stall = False
                     case "CDR_RST":
-                        self.cdr_phase = 0
+                        if self.ser_cfg is not None:
+                            self.ser_cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
+                    case "LC_LUT":
+                        slot = f["cnt"] & 7
+                        if slot < 4:
+                            self.tx_lut[slot] = f["imm8"] & 0xFF
+                        elif slot == 4:
+                            self.rx_lut = f["imm8"] & 0xFF
                 return False, None
 
             case _:

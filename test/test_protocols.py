@@ -4,8 +4,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sw.asm import (
-    alu, assemble, in_, jump, label, ldi, mov, nop, out, pull, push,
-    repeat, set_pins, sync, wait_pin, wait_time,
+    alu, assemble, halt, in_, jump, label, lccfg, ldi, linecode, link, mov,
+    nop, out, pull, push, repeat, set_pins, sig, sync, wait_evt, wait_pin,
+    wait_ser, wait_time,
 )
 from sw.chronio_iss import ChronIOISS
 
@@ -171,3 +172,149 @@ def test_protocol_2_spi_mode0_full_duplex():
     ctrl_rx = [sim.pop_rx(0) for _ in range(len(targ_tx))]
     assert target.rx_bytes == ctrl_tx
     assert ctrl_rx == targ_tx
+
+
+def test_protocol_3_unified_linecode_and_stuffing():
+    """Verify unified TX/RX LUT line codes and programmable bit stuffing on ISS."""
+    cases = [
+        ("nrz",               False, 0, False, 0xA55A),
+        ("nrzi",              False, 6, False, 0xA5FF),  # NRZI + 6-ones stuffing
+        ("nrz",               False, 5, True,  0xF00F),  # 5-same-bit stuffing
+        ("manchester",        True,  0, False, 0xA55A),
+        ("manchester_thomas", True,  0, False, 0x3CC3),
+        ("biphase_m",         True,  0, False, 0xA55A),
+        ("biphase_s",         True,  0, False, 0x5AA5),
+        ("miller",            True,  0, False, 0x907E),
+    ]
+    for lc_name, two_phase, stuff_len, stuff_same, payload in cases:
+        cfg_val = lccfg(two_phase=two_phase, stuff_len=stuff_len, stuff_same=stuff_same)
+        tx_prog = [
+            set_pins(1),
+            ldi("R0", 8),
+            mov("SERDIV", "R0"),
+            ldi("R0", cfg_val),
+            mov("LCCFG", "R0"),
+            *linecode(lc_name),
+            link("STUFF_RST"),
+            pull(blk=True),
+            wait_evt(1),
+            sig(0),
+            out("PINS", cnt=16, ser=True),
+            wait_ser(),
+            nop(delay=8),
+            set_pins(1),
+            halt(),
+        ]
+        rx_prog = [
+            ldi("R0", 8),
+            mov("SERDIV", "R0"),
+            ldi("R0", cfg_val),
+            mov("LCCFG", "R0"),
+            *linecode(lc_name),
+            link("STUFF_RST"),
+            sig(1),
+            wait_evt(0),
+            nop(),  # 1 slot + 1 cycle after Lane 0 sig(0) -> samples bit center
+            in_("PINS", cnt=16, ser=True),
+            wait_ser(),
+            push(blk=True),
+            halt(),
+        ]
+
+        rx_off = len(assemble(tx_prog))
+        sim = ChronIOISS()
+        sim.load(assemble(tx_prog + rx_prog))
+        assert sim.push_tx(0, payload)
+        sim.enable_lane(0, start_pc=0)
+        sim.enable_lane(1, start_pc=rx_off)
+
+        sim.set_inputs(ui_in=1)
+        for _ in range(1000):
+            sim.step_cycle()
+            uo, _, _ = sim.get_outputs()
+            sim.set_inputs(ui_in=uo & 1)
+            if sim.lanes[0].halted and sim.lanes[1].halted:
+                break
+
+        assert sim.lanes[0].halted and sim.lanes[1].halted, f"timeout on {lc_name}"
+        rx_val = sim.pop_rx(1)
+        assert rx_val == payload, f"{lc_name}: expected {payload:#06x}, got {rx_val:#06x}"
+
+
+def test_protocol_4_generic_crc_16_and_32():
+    """Verify generic 16-bit and 32-bit CRC checks with firmware-loaded CRCCHKL/H."""
+    # 1) 16-bit reflected CRC (poly 0x8408, init 0xFFFF from LCCFG.crc32=0)
+    poly16 = 0x8408
+    data16 = 0x1234
+    crc = 0xFFFF
+    for k in range(16):
+        fb = (crc ^ (data16 >> k)) & 1
+        crc = ((crc >> 1) ^ (poly16 if fb else 0)) & 0xFFFF
+
+    prog16 = [
+        ldi("R0", 0),
+        mov("LCCFG", "R0"),          # crc32 = 0 -> 16-bit mode
+        ldi("R0", poly16),
+        mov("POLYL", "R0"),
+        ldi("R0", 0),
+        mov("POLYH", "R0"),
+        ldi("R0", crc),
+        mov("CRCCHKL", "R0"),
+        link("CRC_RST", cnt=16),     # cnt[0]=0 -> expects 0x0000FFFF
+        ldi("R1", data16),
+        link("CRC_REG", reg_sel="R1", cnt=16),
+        link("CRC_CHK"),
+        mov("R2", "STATUS"),
+        mov("ISR", "R2"),
+        push(blk=True),
+        halt(),
+    ]
+    sim16 = ChronIOISS()
+    sim16.load(assemble(prog16))
+    sim16.enable_lane(0, start_pc=0)
+    sim16.run(200)
+    st16 = sim16.pop_rx(0)
+    assert st16 is not None and (st16 & 0x21) == 0x21  # CRCOK (bit5) & Z (bit0)
+
+    # 2) 32-bit reflected CRC (IEEE 802.3 poly 0xEDB88320, residue 0xDEBB20E3 loaded in FW)
+    poly32 = 0xEDB88320
+    words = [0x1234, 0xABCD]
+    c32 = 0xFFFFFFFF
+    for w in words:
+        for k in range(16):
+            fb = (c32 ^ (w >> k)) & 1
+            c32 = ((c32 >> 1) ^ (poly32 if fb else 0)) & 0xFFFFFFFF
+    fcs = c32 ^ 0xFFFFFFFF
+
+    prog32 = [
+        ldi("R0", lccfg(crc32=True)),
+        mov("LCCFG", "R0"),
+        ldi("R0", poly32 & 0xFFFF),
+        mov("POLYL", "R0"),
+        ldi("R0", poly32 >> 16),
+        mov("POLYH", "R0"),
+        ldi("R0", 0x20E3),
+        mov("CRCCHKL", "R0"),
+        ldi("R0", 0xDEBB),
+        mov("CRCCHKH", "R0"),
+        link("CRC_RST", cnt=16),     # cnt[0]=0 -> 0xFFFFFFFF
+        ldi("R1", words[0]),
+        link("CRC_REG", reg_sel="R1", cnt=16),
+        ldi("R1", words[1]),
+        link("CRC_REG", reg_sel="R1", cnt=16),
+        ldi("R1", fcs & 0xFFFF),
+        link("CRC_REG", reg_sel="R1", cnt=16),
+        ldi("R1", fcs >> 16),
+        link("CRC_REG", reg_sel="R1", cnt=16),
+        link("CRC_CHK"),
+        mov("R2", "STATUS"),
+        mov("ISR", "R2"),
+        push(blk=True),
+        halt(),
+    ]
+    sim32 = ChronIOISS()
+    sim32.load(assemble(prog32))
+    sim32.enable_lane(0, start_pc=0)
+    sim32.run(300)
+    st32 = sim32.pop_rx(0)
+    assert st32 is not None and (st32 & 0x21) == 0x21

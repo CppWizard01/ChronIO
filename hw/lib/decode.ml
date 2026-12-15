@@ -95,7 +95,7 @@ let create (i : _ I.t) : _ O.t =
   let is_loop = is LOOP in
   let is_sys  = (is SYS)  &: ~:(bit i.instr 18) in
   let is_wait = (is WAIT) &: ~:(bit i.instr 18) in
-  let is_link = (is LINK) &: (subop <=:. 6) &: (i.has_link) in
+  let is_link = (is LINK) &: (subop <=:. 7) &: (i.has_link) in
 
   let delay = Slice.delay i.instr in
   let sideset = Slice.sideset i.instr in

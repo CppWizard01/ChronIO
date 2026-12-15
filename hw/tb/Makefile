@@ -1,5 +1,6 @@
 TEST ?= alu
 SIM ?= icarus
+SIM_BUILD = sim_build/$(TEST)
 TOPLEVEL_LANG ?= verilog
 VERILOG_SOURCES = $(PWD)/../../build/chronio_$(TEST).v
 TOPLEVEL = chronio_$(TEST)

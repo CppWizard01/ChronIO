@@ -1,42 +1,45 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Verilog Project Template
+# ChronIO
 
-- [Read the documentation for project](docs/info.md)
+**ChronIO** is a 4-lane barrel time-division-multiplexed (TDM) software-defined protocol emulator ASIC written in **Hardcaml (OCaml)**, targeting the **IHP 130nm SG13CMOS5L** process (`8x4` Tiny Tapeout tiles + 4 KB `1024x32` SRAM macro `RM_IHPSG13_1P_1024x32_c2_bm_bist`) at **50 MHz**.
 
-## What is Tiny Tapeout?
+- [Tiny Tapeout Datasheet](docs/info.md)
+- [ISA Reference Manual](docs/ISA_REFERENCE.md)
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+## Architecture Highlights
 
-To learn more and get started, visit https://tinytapeout.com.
+- **4-Stage Hazard-Free Barrel Pipeline (`F1 -> F2 -> ID -> EX`):** Executes 4 independent protocol lanes at 12.5 MIPS per lane (50 MHz core clock) with zero data hazards, zero forwarding muxes, and provable cross-lane timing non-interference.
+- **Shared 4 KB (`1024x32`) Hard SRAM Macro:** All 4 lanes share a single `RM_IHPSG13_1P_1024x32_c2_bm_bist` instruction memory, loaded by a host MCU over a 4-wire SPI target (`READ_ID`, `WRITE_IMEM`, `READ_IMEM`, `LANE_CTRL`, `PUSH_TX_FIFO`, `POP_RX_FIFO`, `READ_STATUS`).
+- **Cycle-Exact Timed I/O Ports (`.AT`):** Absolute timestamp comparison (`TCMP` / `TIME`) with automatic `TCMP += TPER` stepping, edge timestamp capture (`TSTAMP`), and a sticky deadline-miss flag (`STATUS.LATE`) eliminate cumulative drift (`20 ns` edge resolution at 50 MHz).
+- **Unified LUT Line Codec & CRC (`Lanes 0–1`):** Orthogonal 4-state, 2-phase TX LUT + 8-bit RX truth table (`LINK LC_LUT`, reset default NRZ), generic `1..7` run-length bit stuffer (`LCCFG`), DPLL clock recovery, and generic 16/32-bit reflected LFSR CRC (`CRCCHKL`/`CRCCHKH`) with zero hardcoded protocol modes.
+- **Single-Source ISA:** `isa.yaml` + `scripts/gen_isa.py` generate [chronio_isa.ml](hw/lib/chronio_isa.ml), [chronio_isa.py](sw/chronio_isa.py), and [docs/ISA_REFERENCE.md](docs/ISA_REFERENCE.md) from one specification.
 
-## Set up your Verilog project
+> Inspired by the Raspberry Pi RP2040 PIO state-machine model, extending it with 4-lane TDM barrel execution over a shared 4 KB SRAM macro, absolute `.AT`/`TSTAMP` cycle scheduling, programmable 2-phase LUT line coding + run-length stuffing, and generic 32-bit CRC hardware.
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+## Repository Layout
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+- `hw/` — Hardcaml RTL modules (`hw/lib/`), Verilog emitter (`hw/bin/emit.ml`), and module cocotb testbenches (`hw/tb/`).
+- `sw/` — Python two-pass assembler DSL (`sw/asm.py`), generated ISA definitions (`sw/chronio_isa.py`), and cycle-accurate ISS (`sw/chronio_iss.py`).
+- `src/` — Generated RTL (`src/project.v`), SRAM blackbox (`src/sram_bb.v`), and LibreLane PnR configuration (`src/config.json`, `src/pdn_cfg.tcl`).
+- `test/` — Top-level Tiny Tapeout cocotb testbench (`test/test.py`) and ISS protocol regression suite (`test/test_protocols.py`).
+- `isa.yaml` & `scripts/gen_isa.py` — Single source of truth for the 32-bit instruction set and SFR map.
 
-## Enable GitHub actions to build the results page
+## Build & Verification
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+```bash
+# Regenerate ISA artifacts after editing isa.yaml
+python3 scripts/gen_isa.py
 
-## Resources
+# Emit Verilog from Hardcaml
+dune exec --root hw bin/emit.exe -- top > src/project.v
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
-
-## What next?
-
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+# Lint, module testbenches, top-level testbench, and protocol tests
+verilator --lint-only -Wall -Wno-DECLFILENAME src/project.v src/sram_bb.v
+make -C hw/tb TEST=alu
+make -C hw/tb TEST=decode
+make -C hw/tb TEST=jump
+make -C hw/tb TEST=crc
+make -C test
+pytest -v test/test_protocols.py
+```

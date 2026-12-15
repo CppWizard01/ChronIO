@@ -171,8 +171,48 @@ def alu(fn: str, rd: str, rs: str, rt_or_imm: Union[str, int] = 0,
 def bit_op(fn: str, rd: str, rs: str, bit_idx: int, delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("BIT", delay, sideset, fn=BIT_OPS[fn], rd=gpr(rd), rs=gpr(rs), bit_idx=bit_idx))
 
-def link(fn: str, reg_sel: Union[str, int] = 0, cnt: int = 1, delay: int = 0, sideset: int = 0) -> Stmt:
-    return Raw(pack_op("LINK", delay, sideset, fn=LINK_OPS[fn], reg_sel=gpr(reg_sel), cnt=encode_cnt4(cnt)))
+def link(fn: str, reg_sel: Union[str, int] = 0, cnt: int = 1, imm8: int = 0,
+         delay: int = 0, sideset: int = 0) -> Stmt:
+    return Raw(pack_op("LINK", delay, sideset, fn=LINK_OPS[fn], reg_sel=gpr(reg_sel),
+                       cnt=encode_cnt4(cnt), imm8=imm8))
+
+def lc_lut(slot: int, imm8: int, delay: int = 0, sideset: int = 0) -> Stmt:
+    if not 0 <= slot <= 4:
+        raise ValueError(f"Line-codec LUT slot out of range 0..4: {slot}")
+    return link("LC_LUT", reg_sel=0, cnt=16 if slot == 0 else slot, imm8=imm8,
+                delay=delay, sideset=sideset)
+
+def lccfg(two_phase: bool = False, stuff_len: int = 0, dpll: bool = False,
+          crc32: bool = False, stuff_same: bool = False, diff: bool = False) -> int:
+    if not 0 <= stuff_len <= 7:
+        raise ValueError(f"stuff_len out of range 0..7: {stuff_len}")
+    return (
+        int(two_phase)
+        | (stuff_len << 1)
+        | (int(dpll) << 4)
+        | (int(crc32) << 5)
+        | (int(stuff_same) << 6)
+        | (int(diff) << 7)
+    )
+
+LINECODE_TABLES = {
+    "nrz":               ([0x30, 0x30, 0x30, 0x30], 0xAA),
+    "nrz_inv":           ([0x03, 0x03, 0x03, 0x03], 0x55),
+    "nrzi":              ([0x07, 0x70, 0x07, 0x70], 0xA5),
+    "manchester":        ([0x21, 0x21, 0x21, 0x21], 0xAA),
+    "manchester_thomas": ([0x12, 0x12, 0x12, 0x12], 0xCC),
+    "biphase_m":         ([0x17, 0x60, 0x17, 0x60], 0x66),
+    "biphase_s":         ([0x71, 0x06, 0x71, 0x06], 0x99),
+    "miller":            ([0xE7, 0x90, 0xE0, 0x97], 0x66),
+}
+
+def linecode(name: str) -> List[Stmt]:
+    if name not in LINECODE_TABLES:
+        raise ValueError(f"Unknown linecode preset {name!r}; expected {sorted(LINECODE_TABLES)}")
+    tx_rows, rx_lut = LINECODE_TABLES[name]
+    stmts = [lc_lut(idx, val) for idx, val in enumerate(tx_rows)]
+    stmts.append(lc_lut(4, rx_lut))
+    return stmts
 
 
 # --- Two-Pass Assembler ---

@@ -14,7 +14,7 @@
 ## 2. Opcode Table (`0x00` – `0x10`)
 | Hex | Mnemonic | Operand Format `[18:0]` | Description |
 |---|---|---|---|
-| `0x00` | **SYS** | `sub[18:15] arg[14:0]` | System ops (NOP, HALT, IRQ, SIG, CLR, TRIG, BRK, SYNC) mapped by sub |
+| `0x00` | **SYS** | `sub[18:15] arg[14:0]` | System ops (NOP, HALT, IRQ, SIG, CLR, SYNC; TRIG/BRK reserved as NOP) mapped by sub |
 | `0x01` | **JMP** | `cond[18:15] rsvd[14] pin_sel[13:10] addr[9:0]` | Conditional or unconditional jump (4-bit pin_sel selects pin 0..15 for PIN/NPIN) |
 | `0x02` | **CALL** | `rsvd[18:10] addr[9:0]` | Subroutine call (pushes PC+1 to 4-deep hardware lane return stack) |
 | `0x03` | **RET** | `rsvd[18:0]` | Return from subroutine (pops lane return stack) |
@@ -28,7 +28,7 @@
 | `0x0B` | **LDI** | `rd[18:16] imm16[15:0]` | Load 16-bit immediate into GPR R0..R7 |
 | `0x0C` | **ALU** | `fn[18:15] rd[14:12] rs[11:9] imm_en[8] rt_imm8[7:0]` | Arithmetic and Logic Operations |
 | `0x0D` | **BIT** | `fn[18:17] rd[16:14] rs[13:11] rsvd[10:4] bit_idx[3:0]` | Bitwise manipulation (BSET, BCLR, BTGL, BTST) |
-| `0x0E` | **LINK** | `fn[18:15] reg_sel[14:12] cnt[11:8] rsvd[7:0]` | Bitstream conditioning control on .SER/LINK lanes (0..num_link_lanes-1: CRC, stuffer, CDR) |
+| `0x0E` | **LINK** | `fn[18:15] reg_sel[14:12] cnt[11:8] imm8[7:0]` | Bitstream conditioning control on link lanes (0..num_link_lanes-1: CRC, stuffer, CDR, line-codec LUT) |
 | `0x0F` | **XCHG** | `at[18] rsvd[17:12] cnt[11:8] rsvd2[7:6] ser[5] rsvd3[4:0]` | Simultaneous OUT + IN shift of cnt bits (1..16, 0=16; ser=0: parallel, ser=1: serial full-duplex stream at SERDIV) |
 | `0x10` | **LOOP** | `use_X[18] count[17:14] len[13:10] rsvd[9:0]` | Hardware zero-overhead loop (count & len encode 1..16 with 0=16) |
 
@@ -51,15 +51,15 @@
 | `0x14` | **POLYH** | `RW` | CRC Polynomial (High 16-bit) |
 | `0x15` | **SERDIV** | `RW` | Bit-stream clock divider for .SER mode on OUT/IN/XCHG |
 | `0x16` | **SERCFG** | `RW` | Bit[0]=CPOL, Bit[1]=CPHA, Bit[2]=MSB_First, Bit[3]=Ext_Clk, Bits[7:4]=Clk_Pin |
-| `0x17` | **LCCFG** | `RW` | Bits[2:0]: 0=Raw, 1=NRZI, 2=Manchester. Bit[3]=Bit-Stuff En. Bit[4]=DPLL En. Bit[5]=CRC32 Residue Mode. Bit[6]=Stuff Mode (0=USB 6-ones, 1=CAN 5-identical). Bit[7]=DIFF_EN (zero-skew differential D+/D- pair on out_base & out_base+1). |
-| `0x18` | **STATUS** | `R` | Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE, Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL |
+| `0x17` | **LCCFG** | `RW` | Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en |
+| `0x18` | **STATUS** | `R` | Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL |
 | `0x19` | **EVT** | `RW` | Event Flags (Interrupts/Triggers) |
 | `0x1A` | **TPER** | `RW` | Time period auto-added to TCMP |
-| `0x1B` | **CRCCHK** | `RW` | Target CRC residue (HW handles 32-bit Ethernet const natively) |
+| `0x1B` | **CRCCHKL** | `RW` | Expected CRC residue (Low 16-bit) |
 | `0x1C` | **LANEID** | `R` | Reads 0-3. Defines which of the 4 concurrent state machine lanes is executing. |
 | `0x1D` | **PINCFG0** | `RW` | Bits[3:0]=out_base, Bits[7:4]=in_base, Bits[11:8]=set_base, Bits[15:12]=sideset_base |
-| `0x1E` | **PINCFG1** | `RW` | Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bit[11]=open_drain, Bits[15:13]=evt_sel |
-| `0x1F` | **NULL** | `RW` | Bit bucket: reads as 0, writes are ignored |
+| `0x1E` | **PINCFG1** | `RW` | Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bits[12:11]=rsvd, Bits[15:13]=evt_sel |
+| `0x1F` | **CRCCHKH** | `RW` | Expected CRC residue (High 16-bit) |
 
 ## 4. Branch Condition Codes (`0x0` – `0xF`)
 | Hex | Condition | Description |
@@ -107,7 +107,7 @@
 | `header_modifiers` | **delay_and_sideset** | delay[26:22] and sideset[21:19] execute unconditionally on every completed (non-stalled) instruction, including SYS.NOP and unused opcodes 0x11-0x1F |
 | `non_link_lanes` | **link_opcode** | On lanes >= num_link_lanes (Lanes 2-3), LINK executes as NOP (no flags changed) |
 | `non_link_lanes` | **ser_modifier** | On lanes >= num_link_lanes (Lanes 2-3), ser=1 on OUT/IN/XCHG is ignored (executes as ser=0, normal 1-cycle parallel shift) |
-| `non_link_lanes` | **link_sfrs** | On lanes >= num_link_lanes (Lanes 2-3), CRCL/CRCH/POLYL/POLYH/SERDIV/SERCFG/LCCFG/CRCCHK read 0x0000 and ignore writes (same as NULL) |
+| `non_link_lanes` | **link_sfrs** | On lanes >= num_link_lanes (Lanes 2-3), CRCL/CRCH/POLYL/POLYH/SERDIV/SERCFG/LCCFG/CRCCHKL/CRCCHKH read 0x0000 and ignore writes |
 | `non_link_lanes` | **status_flags** | On lanes >= num_link_lanes (Lanes 2-3), STATUS.SERBUSY (bit 4) and STATUS.CRCOK (bit 5) are hardwired 0 (JMP SERBUSY and JMP CRCOK always false) |
 | `non_link_lanes` | **wait_ser** | On lanes >= num_link_lanes (Lanes 2-3), WAIT INTERNAL on SER (srcA[1:0]=2) sees SERBUSY=0 as a 0-cycle satisfied wake: clears T<=0, latches TSTAMP<=TIME, and sets TCMP<=TSTAMP+TPER if sync_tcmp=1 |
 | `unused_encodings` | **opcodes_11_1F** | Execute as NOP (PC <= PC + 1, no register/flag change; delay/sideset still apply) |
@@ -116,5 +116,5 @@
 | `unused_encodings` | **out_dst_5_F** | Behaves as NULL (shifts cnt bits out of OSR and discards them) |
 | `unused_encodings` | **in_src_5_F** | Behaves as NULL (shifts cnt zeros into ISR) |
 | `unused_encodings` | **out_in_op_3** | Behaves as NORMAL (0x0) |
-| `unused_encodings` | **link_fn_7_F** | Execute as NOP |
+| `unused_encodings` | **link_fn_8_F** | Execute as NOP |
 | `unused_encodings` | **rsvd_bits** | Ignored on decode (assembler emits 0) |

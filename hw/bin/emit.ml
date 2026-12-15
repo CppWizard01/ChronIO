@@ -13,6 +13,10 @@ let emit_jump () =
   let module C = Circuit.With_interface (Jump.I) (Jump.O) in
   Rtl.print Verilog (C.create_exn ~name:"chronio_jump" Jump.create)
 
+let emit_crc () =
+  let module C = Circuit.With_interface (Crc.I) (Crc.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_crc" Crc.create)
+
 let emit_top () =
   let module C = Circuit.With_interface (Tt_um_chronio.I) (Tt_um_chronio.O) in
   Stdio.print_endline "`default_nettype none";
@@ -31,6 +35,7 @@ let () =
   | "alu" -> emit_alu ()
   | "decode" -> emit_decode ()
   | "jump" -> emit_jump ()
+  | "crc" -> emit_crc ()
   | other ->
-    Printf.eprintf "Unknown target: %s (expected: top | alu | decode | jump)\n" other;
+    Printf.eprintf "Unknown target: %s (expected: top | alu | decode | jump | crc)\n" other;
     exit 1

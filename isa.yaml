@@ -26,7 +26,7 @@ memory_architecture:
   host_interface:
     method: "4-Wire SPI Target (Always Active when rst_n=1)"
     pins_used: "ui_in[2:0] (SCK, CS_n, MOSI) + uo_out[0] (MISO); lanes boot halted after reset until Host enables them"
-    silicon_id: "ChronIO" # READ_ID SPI command shifts out 8-byte ASCII "ChronIO" + hardware SRAM BIST
+    silicon_id: "ChronIO" # READ_ID SPI command shifts out 8-byte ASCII "ChronIO\0"
 
 assembler_syntax:
   comments: [";", "//"]
@@ -51,7 +51,7 @@ opcodes:
   SYS:
     val: 0x00
     format: "sub[18:15] arg[14:0]"
-    desc: "System ops (NOP, HALT, IRQ, SIG, CLR, TRIG, BRK, SYNC) mapped by sub"
+    desc: "System ops (NOP, HALT, IRQ, SIG, CLR, SYNC; TRIG/BRK reserved as NOP) mapped by sub"
   JMP:
     val: 0x01
     format: "cond[18:15] rsvd[14] pin_sel[13:10] addr[9:0]"
@@ -106,8 +106,8 @@ opcodes:
     desc: "Bitwise manipulation (BSET, BCLR, BTGL, BTST)"
   LINK:
     val: 0x0E
-    format: "fn[18:15] reg_sel[14:12] cnt[11:8] rsvd[7:0]"
-    desc: "Bitstream conditioning control on .SER/LINK lanes (0..num_link_lanes-1: CRC, stuffer, CDR)"
+    format: "fn[18:15] reg_sel[14:12] cnt[11:8] imm8[7:0]"
+    desc: "Bitstream conditioning control on link lanes (0..num_link_lanes-1: CRC, stuffer, CDR, line-codec LUT)"
   XCHG:
     val: 0x0F
     format: "at[18] rsvd[17:12] cnt[11:8] rsvd2[7:6] ser[5] rsvd3[4:0]"
@@ -123,8 +123,8 @@ sys_ops:
   IRQ:  {val: 0x02, desc: "Assert host interrupt request"}
   SIG:  {val: 0x03, desc: "Set inter-lane event flag EVT[arg[2:0]]"}
   CLR:  {val: 0x04, desc: "Clear inter-lane event flag EVT[arg[2:0]]"}
-  TRIG: {val: 0x05, desc: "Trigger protocol-aware logic analyzer capture"}
-  BRK:  {val: 0x06, desc: "Software breakpoint for debugging"}
+  TRIG: {val: 0x05, desc: "Reserved (executes as NOP)"}
+  BRK:  {val: 0x06, desc: "Reserved (executes as NOP)"}
   SYNC: {val: 0x07, desc: "Synchronize TCMP <= TIME + arg[14:0] (or TIME + TPER if arg=0)"}
 
 cond_codes:
@@ -156,7 +156,7 @@ cond_codes:
 
 wait_modes:
   PIN1:     {val: 0x0, desc: "Wait on single pin srcA for pol (0=LOW, 1=HIGH, 2=RISE, 3=FALL)"}
-  PIN2:     {val: 0x1, desc: "Wait on 2-pin condition (pol: 0=I2C_START, 1=I2C_STOP, 2=USB_SE0, 3=USB_DIFF)"}
+  PIN2:     {val: 0x1, desc: "Wait on 2-pin condition on {in_base+1, in_base} (pol: 0=P1_HI_P0_FALL, 1=P1_HI_P0_RISE, 2=BOTH_LOW, 3=DIFF)"}
   SYNC8:    {val: 0x2, desc: "Shift incoming bits into ISR until ISR[7:0] == {srcB, srcA}"}
   INTERNAL: {val: 0x3, desc: "Internal wait (srcA[1:0]: 0=TIME, 1=EVT with auto-clear if pol[0]=1, 2=SER, 3=FIFO)"}
 
@@ -204,17 +204,16 @@ host_spi_cmds:
   PUSH_TX_FIFO: {val: 0x04, desc: "Push 16-bit word into selected lane's TX FIFO"}
   POP_RX_FIFO:  {val: 0x05, desc: "Pop 16-bit word from selected lane's RX FIFO"}
   READ_STATUS:  {val: 0x06, desc: "Read lane STATUS registers & FIFO levels"}
-  DBG_RW:       {val: 0x07, desc: "Debug read/write lane PC, GPRs, or breakpoint"}
-  RUN_BIST:     {val: 0xFF, desc: "Run on-chip 1024x32 SRAM March-C self-test and return pass bit"}
 
 link_ops:
-  CRC_RST:   {val: 0x0, desc: "Reset 32-bit CRC accumulator (0xFFFFFFFF if cnt[0]=0 else 0x00000000)"}
+  CRC_RST:   {val: 0x0, desc: "Reset CRC accumulator (0 if cnt[0]=1; else 0xFFFFFFFF if LCCFG[5]=1 else 0x0000FFFF)"}
   CRC_REG:   {val: 0x1, desc: "Feed cnt bits from GPR R[reg_sel] into CRC"}
   CRC_OSR:   {val: 0x2, desc: "Feed cnt bits from OSR into CRC"}
   CRC_ISR:   {val: 0x3, desc: "Feed cnt bits from ISR into CRC"}
-  CRC_CHK:   {val: 0x4, desc: "Compare CRC against CRCCHK (or Ethernet 0xDEBB20E3) and update Z/CRCOK"}
-  STUFF_RST: {val: 0x5, desc: "Reset bit-stuffer / destuffer consecutive-bit counter"}
+  CRC_CHK:   {val: 0x4, desc: "Compare CRC against {CRCCHKH, CRCCHKL} (LCCFG[5]=1) or CRCCHKL (LCCFG[5]=0) and update Z/CRCOK"}
+  STUFF_RST: {val: 0x5, desc: "Reset bit-stuffer run counters and line-codec TX/RX state"}
   CDR_RST:   {val: 0x6, desc: "Reset DPLL clock-data recovery phase tracker"}
+  LC_LUT:    {val: 0x7, desc: "Load line-codec LUT slot cnt[2:0] (0..3=TX state 0..3, 4=RX truth table) with imm8[7:0]"}
 
 sfrs:
   R0_R7:
@@ -288,12 +287,12 @@ sfrs:
     val: 0x17
     access: "RW"
     reset_val: 0x0000
-    desc: "Bits[2:0]: 0=Raw, 1=NRZI, 2=Manchester. Bit[3]=Bit-Stuff En. Bit[4]=DPLL En. Bit[5]=CRC32 Residue Mode. Bit[6]=Stuff Mode (0=USB 6-ones, 1=CAN 5-identical). Bit[7]=DIFF_EN (zero-skew differential D+/D- pair on out_base & out_base+1)."
+    desc: "Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en"
   STATUS:
     val: 0x18
     access: "R"
     reset_val: 0x0000
-    desc: "Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE, Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL"
+    desc: "Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL"
   EVT:
     val: 0x19
     access: "RW"
@@ -302,10 +301,10 @@ sfrs:
     val: 0x1A
     access: "RW"
     desc: "Time period auto-added to TCMP"
-  CRCCHK:
+  CRCCHKL:
     val: 0x1B
     access: "RW"
-    desc: "Target CRC residue (HW handles 32-bit Ethernet const natively)"
+    desc: "Expected CRC residue (Low 16-bit)"
   LANEID:
     val: 0x1C
     access: "R"
@@ -317,11 +316,11 @@ sfrs:
   PINCFG1:
     val: 0x1E
     access: "RW"
-    desc: "Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bit[11]=open_drain, Bits[15:13]=evt_sel"
-  NULL:
+    desc: "Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bits[12:11]=rsvd, Bits[15:13]=evt_sel"
+  CRCCHKH:
     val: 0x1F
     access: "RW"
-    desc: "Bit bucket: reads as 0, writes are ignored"
+    desc: "Expected CRC residue (High 16-bit)"
 
 alu_ops:
   # Arithmetic Operations
@@ -355,7 +354,7 @@ deterministic_fallbacks:
   non_link_lanes:
     link_opcode:  "On lanes >= num_link_lanes (Lanes 2-3), LINK executes as NOP (no flags changed)"
     ser_modifier: "On lanes >= num_link_lanes (Lanes 2-3), ser=1 on OUT/IN/XCHG is ignored (executes as ser=0, normal 1-cycle parallel shift)"
-    link_sfrs:    "On lanes >= num_link_lanes (Lanes 2-3), CRCL/CRCH/POLYL/POLYH/SERDIV/SERCFG/LCCFG/CRCCHK read 0x0000 and ignore writes (same as NULL)"
+    link_sfrs:    "On lanes >= num_link_lanes (Lanes 2-3), CRCL/CRCH/POLYL/POLYH/SERDIV/SERCFG/LCCFG/CRCCHKL/CRCCHKH read 0x0000 and ignore writes"
     status_flags: "On lanes >= num_link_lanes (Lanes 2-3), STATUS.SERBUSY (bit 4) and STATUS.CRCOK (bit 5) are hardwired 0 (JMP SERBUSY and JMP CRCOK always false)"
     wait_ser:     "On lanes >= num_link_lanes (Lanes 2-3), WAIT INTERNAL on SER (srcA[1:0]=2) sees SERBUSY=0 as a 0-cycle satisfied wake: clears T<=0, latches TSTAMP<=TIME, and sets TCMP<=TSTAMP+TPER if sync_tcmp=1"
 
@@ -366,5 +365,5 @@ deterministic_fallbacks:
     out_dst_5_F:   "Behaves as NULL (shifts cnt bits out of OSR and discards them)"
     in_src_5_F:    "Behaves as NULL (shifts cnt zeros into ISR)"
     out_in_op_3:   "Behaves as NORMAL (0x0)"
-    link_fn_7_F:   "Execute as NOP"
+    link_fn_8_F:   "Execute as NOP"
     rsvd_bits:     "Ignored on decode (assembler emits 0)"

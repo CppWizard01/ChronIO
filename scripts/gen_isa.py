@@ -222,7 +222,7 @@ LINK_OPS = {link_ops!r}
 ALU_OPS = {alu_ops!r}
 HOST_SPI_CMDS = {host_spi_cmds!r}
 SFRS = {sfr_map!r}
-LINK_SFRS = ('CRCL', 'CRCH', 'POLYL', 'POLYH', 'SERDIV', 'SERCFG', 'LCCFG', 'CRCCHK')
+LINK_SFRS = ('CRCL', 'CRCH', 'POLYL', 'POLYH', 'SERDIV', 'SERCFG', 'LCCFG', 'CRCCHKL', 'CRCCHKH')
 
 
 def encode_cnt4(n: int) -> int:

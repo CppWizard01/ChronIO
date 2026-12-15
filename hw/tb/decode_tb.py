@@ -31,7 +31,7 @@ async def _check_decode(dut, label: str, word: int, has_link: int) -> None:
         expected_flag = "is_sys"
     elif op == "WAIT" and f["mode"] <= 3:
         expected_flag = "is_wait"
-    elif op == "LINK" and has_link and f["fn"] <= 6:
+    elif op == "LINK" and has_link and f["fn"] <= 7:
         expected_flag = "is_link"
     elif op in OPCODES and op not in ("SYS", "WAIT", "LINK"):
         expected_flag = f"is_{op.lower()}"

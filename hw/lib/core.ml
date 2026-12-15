@@ -69,17 +69,31 @@ let pick_in_src ~src4 ~pins ~osr_data ~tstamp =
   let lo = mux (select src4 1 0) [ pins; zero 16; ones 16; osr_data ] in
   mux2 (bit src4 2) (mux2 (select src4 1 0 ==:. 0) tstamp (zero 16)) lo
 
+type lane_ctrl = {
+  is_ex_lane : Hardcaml.Signal.t;
+  pull_skip  : Hardcaml.Signal.t;
+  push_skip  : Hardcaml.Signal.t;
+  parks      : Hardcaml.Signal.t;
+  issue      : Hardcaml.Signal.t;
+  issue_run  : Hardcaml.Signal.t;
+  commit     : Hardcaml.Signal.t;
+  apull      : Hardcaml.Signal.t;
+}
+
 let create (i : _ I.t) : _ O.t =
   let spec        = Reg_spec.create ~clock:i.clk ~clear:i.rst () in
   let spec_no_rst = Reg_spec.create ~clock:i.clk () in
 
-  let f1_lane_r = Variable.reg spec ~width:2 in
-  let f2_lane_r = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:2 3)) ~width:2 in
-  let id_lane_r = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:2 2)) ~width:2 in
-  let ex_lane_r = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:2 1)) ~width:2 in
-  let f1_lane   = f1_lane_r.value in
-  let id_lane   = id_lane_r.value in
-  let ex_lane   = ex_lane_r.value in
+  let f1_lane_r    = Variable.reg spec ~width:2 in
+  let f2_lane_r    = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:2 3)) ~width:2 in
+  let id_lane_r    = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:2 2)) ~width:2 in
+  let ex_lane_r    = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:2 1)) ~width:2 in
+  (* Pre-decoded one-hot EX lane select to avoid high-fanout 2-to-4 decoding in EX. *)
+  let ex_lane_oh_r = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:4 2)) ~width:4 in
+  let f1_lane      = f1_lane_r.value in
+  let id_lane      = id_lane_r.value in
+  let ex_lane      = ex_lane_r.value in
+  let ex_lane_oh l = bit ex_lane_oh_r.value l in
 
   let pin_out   = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
   let pin_dir   = Array.init 4 ~f:(fun _ -> Variable.reg spec ~width:16) in
@@ -197,15 +211,19 @@ let create (i : _ I.t) : _ O.t =
   let crc_crch_we_w     = Array.init 2 ~f:(fun _ -> wire 1) in
   let crc_polyl_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
   let crc_polyh_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
-  let crc_crcchk_we_w   = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_crcchkl_we_w  = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_crcchkh_we_w  = Array.init 2 ~f:(fun _ -> wire 1) in
   let crc_rst_en_w      = Array.init 2 ~f:(fun _ -> wire 1) in
   let crc_rst_zero_w    = Array.init 2 ~f:(fun _ -> wire 1) in
   let crc_chk_en_w      = Array.init 2 ~f:(fun _ -> wire 1) in
-  let crc_eth_mode_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let crc_crc32_w       = Array.init 2 ~f:(fun _ -> wire 1) in
 
   let ser_serdiv_we_w   = Array.init 2 ~f:(fun _ -> wire 1) in
   let ser_sercfg_we_w   = Array.init 2 ~f:(fun _ -> wire 1) in
   let ser_lccfg_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let codec_lut_we_w    = Array.init 2 ~f:(fun _ -> wire 1) in
+  let codec_lut_idx_w   = wire 3 in
+  let codec_lut_data_w  = wire 8 in
   let ser_start_w       = Array.init 2 ~f:(fun _ -> wire 1) in
   let ser_start_tx_w    = Array.init 2 ~f:(fun _ -> wire 1) in
   let ser_start_rx_w    = Array.init 2 ~f:(fun _ -> wire 1) in
@@ -222,7 +240,7 @@ let create (i : _ I.t) : _ O.t =
   let ctxs =
     Array.init 4 ~f:(fun l ->
       let is_cfg_lane    = lane_match i.cfg_lane l in
-      let is_ex_lane_ctx = lane_match ex_lane l in
+      let is_ex_lane_ctx = ex_lane_oh l in
       Ctx.create
         { Ctx.I.
           clk         = i.clk;
@@ -334,7 +352,7 @@ let create (i : _ I.t) : _ O.t =
         { Wait.I.
           clk       = i.clk;
           rst       = i.rst;
-          slot_en   = lane_match ex_lane l;
+          slot_en   = ex_lane_oh l;
           arm       = wait_arm_w.(l);
           mode      = wait_mode_w;
           pol       = wait_pol_w;
@@ -368,26 +386,30 @@ let create (i : _ I.t) : _ O.t =
           feed_cnt  = crc_feed_cnt_w.(l);
           crcl_we   = crc_crcl_we_w.(l);
           crch_we   = crc_crch_we_w.(l);
-          polyl_we  = crc_polyl_we_w.(l);
-          polyh_we  = crc_polyh_we_w.(l);
-          crcchk_we = crc_crcchk_we_w.(l);
-          sfr_din   = sfr_din_w;
-          rst_en    = crc_rst_en_w.(l);
-          rst_zero  = crc_rst_zero_w.(l);
-          chk_en    = crc_chk_en_w.(l);
-          eth_mode  = crc_eth_mode_w.(l);
+          polyl_we   = crc_polyl_we_w.(l);
+          polyh_we   = crc_polyh_we_w.(l);
+          crcchkl_we = crc_crcchkl_we_w.(l);
+          crcchkh_we = crc_crcchkh_we_w.(l);
+          sfr_din    = sfr_din_w;
+          rst_en     = crc_rst_en_w.(l);
+          rst_zero   = crc_rst_zero_w.(l);
+          chk_en     = crc_chk_en_w.(l);
+          crc32      = crc_crc32_w.(l);
         })
   in
 
-  let sers =
+  let codecs =
     Array.init 2 ~f:(fun l ->
-      Ser.create
-        { Ser.I.
+      Line_codec.create
+        { Line_codec.I.
           clk           = i.clk;
           rst           = i.rst;
           serdiv_we     = ser_serdiv_we_w.(l);
           sercfg_we     = ser_sercfg_we_w.(l);
           lccfg_we      = ser_lccfg_we_w.(l);
+          lut_we        = codec_lut_we_w.(l);
+          lut_idx       = codec_lut_idx_w;
+          lut_data      = codec_lut_data_w;
           sfr_din       = sfr_din_w;
           start         = ser_start_w.(l);
           start_tx      = ser_start_tx_w.(l);
@@ -408,17 +430,17 @@ let create (i : _ I.t) : _ O.t =
   in
 
   Array.iteri (Array.init 4 ~f:Fn.id) ~f:(fun l _ ->
-    let link_msb = if l < 2 then sers.(l).msb_first else gnd in
+    let link_msb = if l < 2 then codecs.(l).msb_first else gnd in
     wait_active_w.(l)   <== waits.(l).active;
-    wait_serdiv_w.(l)   <== (if l < 2 then sers.(l).serdiv else zero 16);
-    wait_ser_busy_w.(l) <== (if l < 2 then sers.(l).busy else gnd);
+    wait_serdiv_w.(l)   <== (if l < 2 then codecs.(l).serdiv else zero 16);
+    wait_ser_busy_w.(l) <== (if l < 2 then codecs.(l).busy else gnd);
     osr_msb_first_w.(l) <== link_msb;
     isr_msb_first_w.(l) <== (link_msb |: waits.(l).sync8_shift));
 
   Array.iteri (Array.init 2 ~f:Fn.id) ~f:(fun l _ ->
-    let ser_osr_src = mux2 sers.(l).tx_pull tx_fifos.(l).rd_data shifters.(l).osr in
-    crc_eth_mode_w.(l) <== sers.(l).eth_crc;
-    ser_osr_bit_w.(l)  <== mux2 sers.(l).msb_first (bit ser_osr_src 15) (bit ser_osr_src 0));
+    let ser_osr_src = mux2 codecs.(l).tx_pull tx_fifos.(l).rd_data shifters.(l).osr in
+    crc_crc32_w.(l)   <== codecs.(l).crc32;
+    ser_osr_bit_w.(l) <== mux2 codecs.(l).msb_first (bit ser_osr_src 15) (bit ser_osr_src 0));
 
   let host_imem_busy = i.host_imem_we |: i.host_imem_re in
   let f1_ready       = mux f1_lane (List.init 4 ~f:(fun l -> ctxs.(l).rdy)) in
@@ -480,7 +502,7 @@ let create (i : _ I.t) : _ O.t =
   let id_evt_sel   = mux id_lane (List.init 4 ~f:(fun l -> select pincfg1.(l).value 15 13)) in
 
   let pick_link_1 s0 s1 = id_has_link &: mux2 (bit id_lane 0) s1 s0 in
-  let id_ser_busy = pick_link_1 sers.(0).busy sers.(1).busy in
+  let id_ser_busy = pick_link_1 codecs.(0).busy codecs.(1).busy in
   let id_crc_ok   = pick_link_1 crcs.(0).crc_ok crcs.(1).crc_ok in
 
   let jump_unit =
@@ -517,7 +539,7 @@ let create (i : _ I.t) : _ O.t =
       @: tx_fifos.(l).level
       @: zero 2
       @: (if l < 2 then crcs.(l).crc_ok else gnd)
-      @: (if l < 2 then sers.(l).busy else gnd)
+      @: (if l < 2 then codecs.(l).busy else gnd)
       @: ctxs.(l).late
       @: ctxs.(l).t
       @: ctxs.(l).c
@@ -543,9 +565,9 @@ let create (i : _ I.t) : _ O.t =
             crcs.(l).crch;
             crcs.(l).polyl;
             crcs.(l).polyh;
-            sers.(l).serdiv;
-            sers.(l).sercfg;
-            sers.(l).lccfg;
+            codecs.(l).serdiv;
+            codecs.(l).sercfg;
+            codecs.(l).lccfg;
           ]
       else
         mux2 (sfr_lo ==:. 0) tx_fifos.(l).rd_data (zero 16)
@@ -555,11 +577,11 @@ let create (i : _ I.t) : _ O.t =
         [ lane_status;
           zero 16;
           tports.(l).tper;
-          (if l < 2 then crcs.(l).crcchk else zero 16);
+          (if l < 2 then crcs.(l).crcchkl else zero 16);
           zero 16;
           pincfg0.(l).value;
           pincfg1.(l).value;
-          zero 16;
+          (if l < 2 then crcs.(l).crcchkh else zero 16);
         ]
     in
     mux2 (bit sfr_hi 1) (mux2 (bit sfr_hi 0) grp3 grp2) grp1
@@ -638,18 +660,10 @@ let create (i : _ I.t) : _ O.t =
   let ex_imm8      = select ex_imm.value 7 0 in
   let ex_target    = select ex_imm.value 9 0 in
   let ex_c         = mux ex_lane (List.init 4 ~f:(fun l -> ctxs.(l).c)) in
-  let ex_osr_empty = mux ex_lane (List.init 4 ~f:(fun l -> shifters.(l).osr_empty)) in
-  let ex_isr_full  = mux ex_lane (List.init 4 ~f:(fun l -> shifters.(l).isr_full)) in
-  let ex_tx_empty  = mux ex_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).empty)) in
-  let ex_rx_full   = mux ex_lane (List.init 4 ~f:(fun l -> rx_fifos.(l).full)) in
-  let ex_at_due    = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).at_due)) in
-  let ex_at_busy   = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).at_busy)) in
   let ex_tstamp    = mux ex_lane (List.init 4 ~f:(fun l -> tports.(l).tstamp)) in
   let ex_pincfg0   = mux ex_lane (List.init 4 ~f:(fun l -> pincfg0.(l).value)) in
   let ex_pincfg1   = mux ex_lane (List.init 4 ~f:(fun l -> select pincfg1.(l).value 10 0)) in
   let ex_at_replay = mux ex_lane (List.init 4 ~f:(fun l -> at_replay.(l).value)) in
-  let ex_ser_busy  = ~:(bit ex_lane 1) &: mux2 (bit ex_lane 0) sers.(1).busy sers.(0).busy in
-  let ex_wait_park = mux ex_lane (List.init 4 ~f:(fun l -> waits.(l).arm_park)) in
 
   let alu =
     Alu.create
@@ -692,19 +706,61 @@ let create (i : _ I.t) : _ O.t =
   let ex_out_pc   = ex_is_out.value &: ~:(ex_ser.value) &: (ex_out_dst.value ==:. 2) in
   let ex_out_isr  = ex_is_out.value &: ~:(ex_ser.value) &: (ex_out_dst.value ==:. 4) in
 
-  let ex_autopull  = ex_is_out.value &: (ex_io_op.value ==:. 1) in
-  let ex_autopush  = ex_is_in.value  &: (ex_io_op.value ==:. 1) in
-  let ex_is_ser_op = ex_ser.value &: (ex_is_out.value |: ex_is_in.value |: ex_is_xchg.value) in
+  let ex_autopull       = ex_is_out.value &: (ex_io_op.value ==:. 1) in
+  let ex_autopush       = ex_is_in.value  &: (ex_io_op.value ==:. 1) in
+  let ex_is_ser_op      = ex_ser.value &: (ex_is_out.value |: ex_is_in.value |: ex_is_xchg.value) in
+  let ex_is_timed_op    = ex_timed.value &: (ex_is_set.value |: ex_is_out.value |: ex_is_in.value |: ex_is_xchg.value) in
+  let ex_timed_blocking = ~:(ex_ser.value) &: (ex_is_in.value |: ex_is_xchg.value) in
 
-  let ex_apull_en =
-    ex_valid.value &: ex_autopull &: ex_osr_empty &: ~:ex_tx_empty
-    &: ~:(ex_ser.value &: ex_ser_busy)
-    &: ~:(ex_timed.value &: ex_at_busy)
+  (* Per-lane EX control computed locally from each lane's own status flags
+     and gated by the registered one-hot ex_lane_oh, avoiding a global
+     4:1-mux -> stall/commit -> 1:4-broadcast round-trip across the die. *)
+  let lane_ctrl =
+    Array.init 4 ~f:(fun l ->
+      let is_ex_lane = ex_lane_oh l in
+      let osr_empty  = shifters.(l).osr_empty in
+      let isr_full   = shifters.(l).isr_full in
+      let tx_empty   = tx_fifos.(l).empty in
+      let rx_full    = rx_fifos.(l).full in
+      let at_busy    = tports.(l).at_busy in
+      let at_due     = tports.(l).at_due in
+      let at_rpl     = at_replay.(l).value in
+      let ser_busy   = if l < 2 then codecs.(l).busy else gnd in
+      let wait_park  = waits.(l).arm_park in
+      let pull_skip  = ex_fifo_cond.value &: ~:osr_empty in
+      let push_skip  = ex_fifo_cond.value &: ~:isr_full in
+      let fifo_stall =
+        (ex_is_pull.value &: ~:pull_skip &: ex_fifo_block.value &: tx_empty)
+        |: (ex_is_push.value &: ~:push_skip &: ex_fifo_block.value &: rx_full)
+        |: (ex_autopull &: osr_empty &: tx_empty)
+        |: (ex_autopush &: isr_full &: rx_full)
+      in
+      let stall =
+        fifo_stall
+        |: (ex_is_ser_op &: ser_busy)
+        |: (ex_is_timed_op &: at_busy)
+      in
+      let parks =
+        is_ex_lane &: ex_valid.value &: ~:fifo_stall
+        &: ex_is_timed_op &: ex_timed_blocking &: ~:at_busy &: ~:at_due
+      in
+      let issue     = is_ex_lane &: ex_valid.value &: ~:stall in
+      let issue_run = issue &: ~:parks in
+      let commit    = (issue &: ~:wait_park &: ~:parks) |: (is_ex_lane &: at_rpl) in
+      let apull     =
+        is_ex_lane &: ex_valid.value &: ex_autopull &: osr_empty &: ~:tx_empty
+        &: ~:(ex_ser.value &: ser_busy)
+        &: ~:(ex_timed.value &: at_busy)
+      in
+      { is_ex_lane; pull_skip; push_skip; parks; issue; issue_run; commit; apull })
   in
+
+  let ex_issue    = reduce ~f:( |: ) (List.init 4 ~f:(fun l -> lane_ctrl.(l).issue)) in
+  let ex_apull_en = reduce ~f:( |: ) (List.init 4 ~f:(fun l -> lane_ctrl.(l).apull)) in
   let ex_osr_reg   = mux ex_lane (List.init 4 ~f:(fun l -> shifters.(l).osr)) in
   let ex_tx_head   = mux ex_lane (List.init 4 ~f:(fun l -> tx_fifos.(l).rd_data)) in
   let ex_osr_src   = mux2 ex_apull_en ex_tx_head ex_osr_reg in
-  let ex_msb_first = ~:(bit ex_lane 1) &: mux2 (bit ex_lane 0) sers.(1).msb_first sers.(0).msb_first in
+  let ex_msb_first = ~:(bit ex_lane 1) &: mux2 (bit ex_lane 0) codecs.(1).msb_first codecs.(0).msb_first in
   let ex_amt       = select ex_cnt.value 3 0 in
   let ex_s16       = bit ex_cnt.value 4 in
   let ex_inv       = zero 4 -: ex_amt in
@@ -712,32 +768,6 @@ let create (i : _ I.t) : _ O.t =
   let ex_osr_lsb   = ex_osr_src &: ex_osr_mask in
   let ex_osr_msb   = mux2 ex_s16 ex_osr_src (log_shift srl ex_osr_src ex_inv) in
   let ex_osr_data  = mux2 ex_msb_first ex_osr_msb ex_osr_lsb in
-
-  let ex_is_timed_op    = ex_timed.value &: (ex_is_set.value |: ex_is_out.value |: ex_is_in.value |: ex_is_xchg.value) in
-  let ex_timed_blocking = ~:(ex_ser.value) &: (ex_is_in.value |: ex_is_xchg.value) in
-
-  let ex_pull_skip = ex_fifo_cond.value &: ~:ex_osr_empty in
-  let ex_push_skip = ex_fifo_cond.value &: ~:ex_isr_full in
-
-  let ex_fifo_stall =
-    (ex_is_pull.value &: ~:ex_pull_skip &: ex_fifo_block.value &: ex_tx_empty)
-    |: (ex_is_push.value &: ~:ex_push_skip &: ex_fifo_block.value &: ex_rx_full)
-    |: (ex_autopull &: ex_osr_empty &: ex_tx_empty)
-    |: (ex_autopush &: ex_isr_full &: ex_rx_full)
-  in
-
-  let ex_parks =
-    ex_valid.value &: ~:ex_fifo_stall &: ex_is_timed_op &: ex_timed_blocking &: ~:ex_at_busy &: ~:ex_at_due
-  in
-
-  let ex_stall =
-    ex_fifo_stall
-    |: (ex_is_ser_op &: ex_ser_busy)
-    |: (ex_is_timed_op &: ex_at_busy)
-  in
-
-  let ex_issue  = ex_valid.value &: ~:ex_stall in
-  let ex_commit = (ex_issue &: ~:ex_wait_park &: ~:ex_parks) |: ex_at_replay in
 
   let out_base  = select ex_pincfg0 3 0 in
   let in_base   = select ex_pincfg0 7 4 in
@@ -839,25 +869,29 @@ let create (i : _ I.t) : _ O.t =
   sfr_din_w        <== mov_result;
 
   let ex_link_osr  = mux2 (bit ex_lane 0) shifters.(1).osr shifters.(0).osr in
-  let ex_link_msb  = mux2 (bit ex_lane 0) sers.(1).msb_first sers.(0).msb_first in
+  let ex_link_msb  = mux2 (bit ex_lane 0) codecs.(1).msb_first codecs.(0).msb_first in
   let crc_osr_data =
     mux2 ex_link_msb
       (mux2 ex_s16 ex_link_osr (log_shift srl ex_link_osr ex_inv))
       ex_link_osr
   in
+  codec_lut_idx_w  <== select ex_cnt.value 2 0;
+  codec_lut_data_w <== ex_imm8;
 
   Array.iteri (Array.init 4 ~f:Fn.id) ~f:(fun l _ ->
-    let is_ex_lane     = lane_match ex_lane l in
-    let lane_commit    = is_ex_lane &: ex_commit in
-    let lane_issue     = is_ex_lane &: ex_issue in
-    let lane_issue_run = lane_issue &: ~:ex_parks in
+    let lc = lane_ctrl.(l) in
+    let is_ex_lane     = lc.is_ex_lane in
+    let lane_parks     = lc.parks in
+    let lane_issue     = lc.issue in
+    let lane_issue_run = lc.issue_run in
+    let lane_commit    = lc.commit in
+    let apull_fire     = lc.apull in
     let is_host_lane   = lane_match i.host_fifo_lane l in
     let mov_wr addr    = lane_issue &: ex_is_mov.value &: (ex_sfr_dst.value ==:. addr) in
     let mov_rd addr    = lane_issue &: ex_is_mov.value &: (ex_sfr_src.value ==:. addr) in
 
-    let pull_fire  = lane_issue &: ex_is_pull.value &: ~:ex_pull_skip in
-    let apull_fire = is_ex_lane &: ex_apull_en in
-    let push_fire  = lane_issue &: ex_is_push.value &: ~:ex_push_skip &: ~:(rx_fifos.(l).full) in
+    let pull_fire  = lane_issue &: ex_is_pull.value &: ~:(lc.pull_skip) in
+    let push_fire  = lane_issue &: ex_is_push.value &: ~:(lc.push_skip) &: ~:(rx_fifos.(l).full) in
     let apush_norm = lane_issue_run &: ~:(ex_ser.value) &: ex_autopush &: shifters.(l).isr_next_full in
     let apush_wake = tports.(l).at_wake &: ~:(park_is_xchg.(l).value) &: (park_io_op.(l).value ==:. 1) &: shifters.(l).isr_next_full in
     let apush_fire = apush_norm |: apush_wake in
@@ -868,11 +902,11 @@ let create (i : _ I.t) : _ O.t =
     let replay_raw  = pick_in_src ~src4:park_in_src.(l).value ~pins:replay_pins ~osr_data:shifters.(l).osr ~tstamp:tports.(l).tstamp in
     let replay_val  = mux2 (~:(park_is_xchg.(l).value) &: (park_io_op.(l).value ==:. 2)) ~:replay_raw replay_raw in
 
-    let ser_tx_pull   = if l < 2 then sers.(l).tx_pull   else gnd in
-    let ser_osr_shift = if l < 2 then sers.(l).osr_shift else gnd in
-    let ser_isr_shift = if l < 2 then sers.(l).isr_shift else gnd in
-    let ser_isr_bit   = if l < 2 then sers.(l).isr_bit   else gnd in
-    let ser_rx_push   = if l < 2 then sers.(l).rx_push   else gnd in
+    let ser_tx_pull   = if l < 2 then codecs.(l).tx_pull   else gnd in
+    let ser_osr_shift = if l < 2 then codecs.(l).osr_shift else gnd in
+    let ser_isr_shift = if l < 2 then codecs.(l).isr_shift else gnd in
+    let ser_isr_bit   = if l < 2 then codecs.(l).isr_bit   else gnd in
+    let ser_rx_push   = if l < 2 then codecs.(l).rx_push   else gnd in
     let crc_osr_shift = if l < 2 then is_ex_lane &: ex_valid.value &: ex_is_link.value &: (ex_subop.value ==:. 2) else gnd in
 
     let bit_isr_shift = ser_isr_shift |: waits.(l).sync8_shift in
@@ -902,7 +936,7 @@ let create (i : _ I.t) : _ O.t =
     osr_cnt_w.(l)       <== mux2 ser_osr_shift (of_int ~width:5 1) ex_cnt.value;
     isr_cnt_w.(l)       <== mux2 bit_isr_shift (of_int ~width:5 1) (mux2 wake park_cnt.(l).value ex_cnt.value);
 
-    tport_arm_w.(l)       <== (is_ex_lane &: (ex_issue |: ex_parks) &: ex_is_timed_op);
+    tport_arm_w.(l)       <== ((lane_issue |: lane_parks) &: ex_is_timed_op);
     tport_tcmp_we_w.(l)   <== mov_wr 13;
     tport_tper_we_w.(l)   <== mov_wr 26;
     tport_sync_en_w.(l)   <== (lane_issue &: ex_is_sync);
@@ -927,12 +961,14 @@ let create (i : _ I.t) : _ O.t =
       crc_crch_we_w.(l)   <== mov_wr 18;
       crc_polyl_we_w.(l)  <== mov_wr 19;
       crc_polyh_we_w.(l)  <== mov_wr 20;
-      crc_crcchk_we_w.(l) <== mov_wr 27;
-      crc_chk_en_w.(l)    <== is_crc_op 4;
+      crc_crcchkl_we_w.(l) <== mov_wr 27;
+      crc_crcchkh_we_w.(l) <== mov_wr 31;
+      crc_chk_en_w.(l)     <== is_crc_op 4;
 
       ser_serdiv_we_w.(l) <== mov_wr 21;
       ser_sercfg_we_w.(l) <== mov_wr 22;
       ser_lccfg_we_w.(l)  <== mov_wr 23;
+      codec_lut_we_w.(l)  <== is_crc_op 7;
       ser_start_w.(l)     <== (ser_imm_start |: ser_at_fire);
       ser_start_tx_w.(l)  <== mux2 ser_at_fire at_ser_tx.(l).value (ex_is_out.value |: ex_is_xchg.value);
       ser_start_rx_w.(l)  <== mux2 ser_at_fire at_ser_rx.(l).value (ex_is_in.value  |: ex_is_xchg.value);
@@ -943,10 +979,11 @@ let create (i : _ I.t) : _ O.t =
     end);
 
   compile [
-    f1_lane_r <-- f1_lane_r.value +:. 1;
-    f2_lane_r <-- f1_lane_r.value;
-    id_lane_r <-- f2_lane_r.value;
-    ex_lane_r <-- id_lane_r.value;
+    f1_lane_r    <-- f1_lane_r.value +:. 1;
+    f2_lane_r    <-- f1_lane_r.value;
+    id_lane_r    <-- f2_lane_r.value;
+    ex_lane_r    <-- id_lane_r.value;
+    ex_lane_oh_r <-- binary_to_onehot id_lane_r.value;
     f2_valid  <-- f1_valid;
     id_valid  <-- f2_valid.value;
     id_instr  <-- imem.rd_data;
@@ -1019,9 +1056,11 @@ let create (i : _ I.t) : _ O.t =
     ] [];
 
     proc (List.init 4 ~f:(fun l ->
-      let is_ex_lane  = lane_match ex_lane l in
-      let lane_issue  = is_ex_lane &: ex_issue in
-      let lane_commit = is_ex_lane &: ex_commit in
+      let lc = lane_ctrl.(l) in
+      let is_ex_lane  = lc.is_ex_lane in
+      let lane_parks  = lc.parks in
+      let lane_issue  = lc.issue in
+      let lane_commit = lc.commit in
       let mov_wr addr = lane_issue &: ex_is_mov.value &: (ex_sfr_dst.value ==:. addr) in
       let imm_pin     = lane_issue &: ~:(ex_timed.value) &: ~:(ex_ser.value) &: (ex_is_set.value |: ex_out_pins |: ex_out_dir |: ex_is_xchg.value) in
       let at_fire     = tports.(l).at_fire in
@@ -1035,9 +1074,9 @@ let create (i : _ I.t) : _ O.t =
           let ser_out_base = select pincfg0.(l).value 3 0 in
           let p0_oh        = binary_to_onehot ser_out_base in
           let p1_oh        = select p0_oh 14 0 @: msb p0_oh in
-          let ser_mask     = mux2 sers.(l).diff_en (p0_oh |: p1_oh) p0_oh in
-          let ser_val      = mux2 sers.(l).tx_line_bit p0_oh (mux2 sers.(l).diff_en p1_oh (zero 16)) in
-          mux2 sers.(l).tx_pin_we ((p3 &: ~:ser_mask) |: (ser_val &: ser_mask)) p3
+          let ser_mask     = mux2 codecs.(l).diff_en (p0_oh |: p1_oh) p0_oh in
+          let ser_val      = mux2 codecs.(l).tx_line_bit p0_oh (mux2 codecs.(l).diff_en p1_oh (zero 16)) in
+          mux2 codecs.(l).tx_pin_we ((p3 &: ~:ser_mask) |: (ser_val &: ser_mask)) p3
         else
           p3
       in
@@ -1053,12 +1092,12 @@ let create (i : _ I.t) : _ O.t =
         when_ (mov_wr 29) [ pincfg0.(l) <-- mov_result ];
         when_ (mov_wr 30) [ pincfg1.(l) <-- mov_result ];
 
-        when_ (is_ex_lane &: (ex_parks |: waits.(l).arm_park)) [
+        when_ (lane_parks |: (is_ex_lane &: waits.(l).arm_park)) [
           park_delay.(l)   <-- ex_delay.value;
           park_sideset.(l) <-- ex_sideset.value;
         ];
 
-        when_ (is_ex_lane &: ex_parks) [
+        when_ lane_parks [
           at_parked.(l)    <-- vdd;
           park_cnt.(l)     <-- ex_cnt.value;
           park_in_src.(l)  <-- ex_in_src.value;

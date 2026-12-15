@@ -27,7 +27,7 @@ end
 module Opcode = struct
   let width = 5
   type t =
-    | SYS        (* 0x00: System ops (NOP, HALT, IRQ, SIG, CLR, TRIG, BRK, SYNC) mapped by sub *)
+    | SYS        (* 0x00: System ops (NOP, HALT, IRQ, SIG, CLR, SYNC; TRIG/BRK reserved as NOP) mapped by sub *)
     | JMP        (* 0x01: Conditional or unconditional jump (4-bit pin_sel selects pin 0..15 for PIN/NPIN) *)
     | CALL       (* 0x02: Subroutine call (pushes PC+1 to 4-deep hardware lane return stack) *)
     | RET        (* 0x03: Return from subroutine (pops lane return stack) *)
@@ -41,7 +41,7 @@ module Opcode = struct
     | LDI        (* 0x0B: Load 16-bit immediate into GPR R0..R7 *)
     | ALU        (* 0x0C: Arithmetic and Logic Operations *)
     | BIT        (* 0x0D: Bitwise manipulation (BSET, BCLR, BTGL, BTST) *)
-    | LINK       (* 0x0E: Bitstream conditioning control on .SER/LINK lanes (0..num_link_lanes-1: CRC, stuffer, CDR) *)
+    | LINK       (* 0x0E: Bitstream conditioning control on link lanes (0..num_link_lanes-1: CRC, stuffer, CDR, line-codec LUT) *)
     | XCHG       (* 0x0F: Simultaneous OUT + IN shift of cnt bits (1..16, 0=16; ser=0: parallel, ser=1: serial full-duplex stream at SERDIV) *)
     | LOOP       (* 0x10: Hardware zero-overhead loop (count & len encode 1..16 with 0=16) *)
   [@@deriving sexp_of, compare, equal, enumerate]
@@ -76,8 +76,8 @@ module Sys_op = struct
     | IRQ        (* 0x02: Assert host interrupt request *)
     | SIG        (* 0x03: Set inter-lane event flag EVT[arg[2:0]] *)
     | CLR        (* 0x04: Clear inter-lane event flag EVT[arg[2:0]] *)
-    | TRIG       (* 0x05: Trigger protocol-aware logic analyzer capture *)
-    | BRK        (* 0x06: Software breakpoint for debugging *)
+    | TRIG       (* 0x05: Reserved (executes as NOP) *)
+    | BRK        (* 0x06: Reserved (executes as NOP) *)
     | SYNC       (* 0x07: Synchronize TCMP <= TIME + arg[14:0] (or TIME + TPER if arg=0) *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
@@ -140,7 +140,7 @@ module Wait_mode = struct
   let width = 3
   type t =
     | PIN1       (* 0x00: Wait on single pin srcA for pol (0=LOW, 1=HIGH, 2=RISE, 3=FALL) *)
-    | PIN2       (* 0x01: Wait on 2-pin condition (pol: 0=I2C_START, 1=I2C_STOP, 2=USB_SE0, 3=USB_DIFF) *)
+    | PIN2       (* 0x01: Wait on 2-pin condition on {in_base+1, in_base} (pol: 0=P1_HI_P0_FALL, 1=P1_HI_P0_RISE, 2=BOTH_LOW, 3=DIFF) *)
     | SYNC8      (* 0x02: Shift incoming bits into ISR until ISR[7:0] == {srcB, srcA} *)
     | INTERNAL   (* 0x03: Internal wait (srcA[1:0]: 0=TIME, 1=EVT with auto-clear if pol[0]=1, 2=SER, 3=FIFO) *)
   [@@deriving sexp_of, compare, equal, enumerate]
@@ -265,13 +265,14 @@ end
 module Link_op = struct
   let width = 4
   type t =
-    | CRC_RST    (* 0x00: Reset 32-bit CRC accumulator (0xFFFFFFFF if cnt[0]=0 else 0x00000000) *)
+    | CRC_RST    (* 0x00: Reset CRC accumulator (0 if cnt[0]=1; else 0xFFFFFFFF if LCCFG[5]=1 else 0x0000FFFF) *)
     | CRC_REG    (* 0x01: Feed cnt bits from GPR R[reg_sel] into CRC *)
     | CRC_OSR    (* 0x02: Feed cnt bits from OSR into CRC *)
     | CRC_ISR    (* 0x03: Feed cnt bits from ISR into CRC *)
-    | CRC_CHK    (* 0x04: Compare CRC against CRCCHK (or Ethernet 0xDEBB20E3) and update Z/CRCOK *)
-    | STUFF_RST  (* 0x05: Reset bit-stuffer / destuffer consecutive-bit counter *)
+    | CRC_CHK    (* 0x04: Compare CRC against {CRCCHKH, CRCCHKL} (LCCFG[5]=1) or CRCCHKL (LCCFG[5]=0) and update Z/CRCOK *)
+    | STUFF_RST  (* 0x05: Reset bit-stuffer run counters and line-codec TX/RX state *)
     | CDR_RST    (* 0x06: Reset DPLL clock-data recovery phase tracker *)
+    | LC_LUT     (* 0x07: Load line-codec LUT slot cnt[2:0] (0..3=TX state 0..3, 4=RX truth table) with imm8[7:0] *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
@@ -282,6 +283,7 @@ module Link_op = struct
     | CRC_CHK    -> 0x04
     | STUFF_RST  -> 0x05
     | CDR_RST    -> 0x06
+    | LC_LUT     -> 0x07
 
   let to_signal t = Signal.of_int ~width (to_int t)
 end
@@ -338,8 +340,6 @@ module Host_cmd = struct
     | PUSH_TX_FIFO (* 0x04: Push 16-bit word into selected lane's TX FIFO *)
     | POP_RX_FIFO (* 0x05: Pop 16-bit word from selected lane's RX FIFO *)
     | READ_STATUS (* 0x06: Read lane STATUS registers & FIFO levels *)
-    | DBG_RW     (* 0x07: Debug read/write lane PC, GPRs, or breakpoint *)
-    | RUN_BIST   (* 0xFF: Run on-chip 1024x32 SRAM March-C self-test and return pass bit *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
@@ -350,8 +350,6 @@ module Host_cmd = struct
     | PUSH_TX_FIFO -> 0x04
     | POP_RX_FIFO -> 0x05
     | READ_STATUS -> 0x06
-    | DBG_RW     -> 0x07
-    | RUN_BIST   -> 0xFF
 
   let to_signal t = Signal.of_int ~width (to_int t)
 end
@@ -382,15 +380,15 @@ module Sfr = struct
     | POLYH      (* 0x14: CRC Polynomial (High 16-bit) *)
     | SERDIV     (* 0x15: Bit-stream clock divider for .SER mode on OUT/IN/XCHG *)
     | SERCFG     (* 0x16: Bit[0]=CPOL, Bit[1]=CPHA, Bit[2]=MSB_First, Bit[3]=Ext_Clk, Bits[7:4]=Clk_Pin *)
-    | LCCFG      (* 0x17: Bits[2:0]: 0=Raw, 1=NRZI, 2=Manchester. Bit[3]=Bit-Stuff En. Bit[4]=DPLL En. Bit[5]=CRC32 Residue Mode. Bit[6]=Stuff Mode (0=USB 6-ones, 1=CAN 5-identical). Bit[7]=DIFF_EN (zero-skew differential D+/D- pair on out_base & out_base+1). *)
-    | STATUS     (* 0x18: Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE, Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL *)
+    | LCCFG      (* 0x17: Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en *)
+    | STATUS     (* 0x18: Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL *)
     | EVT        (* 0x19: Event Flags (Interrupts/Triggers) *)
     | TPER       (* 0x1A: Time period auto-added to TCMP *)
-    | CRCCHK     (* 0x1B: Target CRC residue (HW handles 32-bit Ethernet const natively) *)
+    | CRCCHKL    (* 0x1B: Expected CRC residue (Low 16-bit) *)
     | LANEID     (* 0x1C: Reads 0-3. Defines which of the 4 concurrent state machine lanes is executing. *)
     | PINCFG0    (* 0x1D: Bits[3:0]=out_base, Bits[7:4]=in_base, Bits[11:8]=set_base, Bits[15:12]=sideset_base *)
-    | PINCFG1    (* 0x1E: Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bit[11]=open_drain, Bits[15:13]=evt_sel *)
-    | NULL       (* 0x1F: Bit bucket: reads as 0, writes are ignored *)
+    | PINCFG1    (* 0x1E: Bits[3:0]=out_cnt, Bits[7:4]=set_cnt, Bits[9:8]=sideset_cnt, Bit[10]=sideset_opt (MSB enables), Bits[12:11]=rsvd, Bits[15:13]=evt_sel *)
+    | CRCCHKH    (* 0x1F: Expected CRC residue (High 16-bit) *)
   [@@deriving sexp_of, compare, equal, enumerate]
 
   let to_int = function
@@ -421,11 +419,11 @@ module Sfr = struct
     | STATUS     -> 0x18
     | EVT        -> 0x19
     | TPER       -> 0x1A
-    | CRCCHK     -> 0x1B
+    | CRCCHKL    -> 0x1B
     | LANEID     -> 0x1C
     | PINCFG0    -> 0x1D
     | PINCFG1    -> 0x1E
-    | NULL       -> 0x1F
+    | CRCCHKH    -> 0x1F
 
   let gpr_index = function
     | R0         -> 0

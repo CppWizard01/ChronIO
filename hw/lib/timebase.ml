@@ -99,11 +99,11 @@ module Port = struct
     let pend_fire = pend_vld.value &: at_due in
     let at_fire = (i.req |: pend_vld.value) &: at_due in
     let at_late = at_fire &: delta_neg in
-    let wait_sync = i.tstamp_we &: i.sync_tcmp in
-    let tcmp_add_en = i.sync_en |: wait_sync |: at_fire in
-    let add_a = mux2 i.sync_en i.time (mux2 wait_sync i.tstamp_din tcmp.value) in
-    let add_b =
-      mux2 (i.sync_en &: (i.sync_offset <>:. 0)) (gnd @: i.sync_offset) tper.value
+    let wait_sync     = i.tstamp_we &: i.sync_tcmp in
+    let tcmp_wait_sum = i.tstamp_din +: tper.value in
+    let tcmp_at_sum   = tcmp.value +: tper.value in
+    let tcmp_sync_sum =
+      mux2 (i.sync_offset <>:. 0) (i.time +: (gnd @: i.sync_offset)) (i.time +: tper.value)
     in
     let req_defer = i.req &: ~:(pend_vld.value) &: ~:at_due in
     Always.(
@@ -122,10 +122,15 @@ module Port = struct
                 pend_val <-- i.req_val;
               ];
           ];
-        if_
-          i.tcmp_we
-          [ tcmp <-- i.tcmp_din ]
-          [ when_ tcmp_add_en [ tcmp <-- add_a +: add_b ] ];
+        if_ i.tcmp_we [
+          tcmp <-- i.tcmp_din;
+        ] @@ elif i.sync_en [
+          tcmp <-- tcmp_sync_sum;
+        ] @@ elif wait_sync [
+          tcmp <-- tcmp_wait_sum;
+        ] @@ elif at_fire [
+          tcmp <-- tcmp_at_sum;
+        ] [];
       ]);
     { O.
       tcmp = tcmp.value;
