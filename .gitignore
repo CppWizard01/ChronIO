@@ -1,7 +1,6 @@
 # OS & IDE
 .DS_Store
 .idea/
-.vscode/
 
 # Environment & Virtualenvs
 .env
@@ -19,7 +18,10 @@ _build/
 *.install
 .merlin
 
-# Simulation Waveforms & Build Artifacts
+# Build & Simulation Artifacts
+build/
+sim_build/
+results.xml
 *.vcd
 *.fst
 *.fst.hier
@@ -27,22 +29,7 @@ runs/
 tt_submission/
 src/user_config.json
 src/config_merged.json
-test/sim_build/
-test/__pycache__/
-test/results.xml
 test/gate_level_netlist.v
 
-# Build & simulation artifacts
-build/
-_build/
-sim_build/
-results.xml
-*.vcd
-*.fst
-
-# Python / pytest caches
-__pycache__/
-.pytest_cache/
-
-# Local SystemVerilog drafts
+# Local Drafts
 sv_drafts/

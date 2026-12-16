@@ -2,16 +2,16 @@
 
 # ChronIO
 
-**ChronIO** is a 4-lane barrel time-division-multiplexed (TDM) software-defined protocol emulator ASIC written in **Hardcaml (OCaml)**, targeting the **IHP 130nm SG13CMOS5L** process (`8x4` Tiny Tapeout tiles + 4 KB `1024x32` SRAM macro `RM_IHPSG13_1P_1024x32_c2_bm_bist`) at **50 MHz**.
+**ChronIO** is a 4-lane barrel time-division-multiplexed (TDM) software-defined protocol emulator ASIC written in **Hardcaml (OCaml)**, targeting the **IHP 130nm SG13CMOS5L** process (`8x4` Tiny Tapeout tiles + 4 KB `1024x32` SRAM macro `RM_IHPSG13_1P_1024x32_c2_bm_bist`) at **60 MHz**.
 
 - [Tiny Tapeout Datasheet](docs/info.md)
 - [ISA Reference Manual](docs/ISA_REFERENCE.md)
 
 ## Architecture Highlights
 
-- **4-Stage Hazard-Free Barrel Pipeline (`F1 -> F2 -> ID -> EX`):** Executes 4 independent protocol lanes at 12.5 MIPS per lane (50 MHz core clock) with zero data hazards, zero forwarding muxes, and provable cross-lane timing non-interference.
+- **4-Stage Hazard-Free Barrel Pipeline (`F1 -> F2 -> ID -> EX`):** Executes 4 independent protocol lanes at 15 MIPS per lane (60 MHz core clock) with zero data hazards, zero forwarding muxes, and provable cross-lane timing non-interference.
 - **Shared 4 KB (`1024x32`) Hard SRAM Macro:** All 4 lanes share a single `RM_IHPSG13_1P_1024x32_c2_bm_bist` instruction memory, loaded by a host MCU over a 4-wire SPI target (`READ_ID`, `WRITE_IMEM`, `READ_IMEM`, `LANE_CTRL`, `PUSH_TX_FIFO`, `POP_RX_FIFO`, `READ_STATUS`).
-- **Cycle-Exact Timed I/O Ports (`.AT`):** Absolute timestamp comparison (`TCMP` / `TIME`) with automatic `TCMP += TPER` stepping, edge timestamp capture (`TSTAMP`), and a sticky deadline-miss flag (`STATUS.LATE`) eliminate cumulative drift (`20 ns` edge resolution at 50 MHz).
+- **Cycle-Exact Timed I/O Ports (`.AT`):** Absolute timestamp comparison (`TCMP` / `TIME`) with automatic `TCMP += TPER` stepping, edge timestamp capture (`TSTAMP`), and a sticky deadline-miss flag (`STATUS.LATE`) eliminate cumulative drift (`16.67 ns` edge resolution at 60 MHz).
 - **Unified LUT Line Codec & CRC (`Lanes 0–1`):** Orthogonal 4-state, 2-phase TX LUT + 8-bit RX truth table (`LINK LC_LUT`, reset default NRZ), generic `1..7` run-length bit stuffer (`LCCFG`), DPLL clock recovery, and generic 16/32-bit reflected LFSR CRC (`CRCCHKL`/`CRCCHKH`) with zero hardcoded protocol modes.
 - **Single-Source ISA:** `isa.yaml` + `scripts/gen_isa.py` generate [chronio_isa.ml](hw/lib/chronio_isa.ml), [chronio_isa.py](sw/chronio_isa.py), and [docs/ISA_REFERENCE.md](docs/ISA_REFERENCE.md) from one specification.
 

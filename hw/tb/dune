@@ -1,6 +1,0 @@
-(library
- (name chronio_hw_test)
- (libraries base stdio hardcaml hardcaml_waveterm chronio_hw)
- (inline_tests)
- (preprocess
-  (pps ppx_jane ppx_hardcaml)))
