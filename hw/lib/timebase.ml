@@ -60,7 +60,6 @@ module Port = struct
       sync_offset : 'a [@bits 15];
       sync_tcmp   : 'a;
       tstamp_we   : 'a;
-      tstamp_din  : 'a [@bits 16];
       tper_we     : 'a;
       tper_din    : 'a [@bits 16];
     } [@@deriving hardcaml]
@@ -100,16 +99,16 @@ module Port = struct
     let at_fire = (i.req |: pend_vld.value) &: at_due in
     let at_late = at_fire &: delta_neg in
     let wait_sync     = i.tstamp_we &: i.sync_tcmp in
-    let tcmp_wait_sum = i.tstamp_din +: tper.value in
+    let tcmp_wait_sum = i.time +: tper.value in
     let tcmp_at_sum   = tcmp.value +: tper.value in
     let tcmp_sync_sum =
-      mux2 (i.sync_offset <>:. 0) (i.time +: (gnd @: i.sync_offset)) (i.time +: tper.value)
+      mux2 (i.sync_offset <>:. 0) (i.time +: (gnd @: i.sync_offset)) tcmp_wait_sum
     in
     let req_defer = i.req &: ~:(pend_vld.value) &: ~:at_due in
     Always.(
       compile [
         when_ i.tper_we [ tper <-- i.tper_din ];
-        when_ i.tstamp_we [ tstamp <-- i.tstamp_din ];
+        when_ i.tstamp_we [ tstamp <-- i.time ];
         if_
           pend_fire
           [ pend_vld <-- gnd ]

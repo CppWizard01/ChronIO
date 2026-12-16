@@ -4,9 +4,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sw.asm import (
-    alu, assemble, halt, in_, jump, label, lccfg, ldi, linecode, link, mov,
-    nop, out, pull, push, repeat, set_pins, sig, sync, wait_evt, wait_pin,
-    wait_ser, wait_time,
+    alu, assemble, crc_rst, halt, in_, jump, label, lccfg, ldi, linecode, link,
+    mov, nop, out, pull, push, repeat, set_pins, sig, sync, wait_evt, wait_pin,
+    wait_ser, wait_time, xchg,
 )
 from sw.chronio_iss import ChronIOISS
 
@@ -180,6 +180,7 @@ def test_protocol_3_unified_linecode_and_stuffing():
         ("nrz",               False, 0, False, 0xA55A),
         ("nrzi",              False, 6, False, 0xA5FF),  # NRZI + 6-ones stuffing
         ("nrz",               False, 5, True,  0xF00F),  # 5-same-bit stuffing
+        ("nrz",               False, 5, True,  0xFC1F),  # CAN post-stuff run boundary (5 zeros then 1s)
         ("manchester",        True,  0, False, 0xA55A),
         ("manchester_thomas", True,  0, False, 0x3CC3),
         ("biphase_m",         True,  0, False, 0xA55A),
@@ -229,14 +230,29 @@ def test_protocol_3_unified_linecode_and_stuffing():
         sim.enable_lane(1, start_pc=rx_off)
 
         sim.set_inputs(ui_in=1)
+        wire_samples = []
+        tx_done = False
         for _ in range(1000):
+            cfg0 = sim.lanes[0].ser_cfg
+            bit_tick = bool(sim.lanes[0].ser_busy and cfg0 is not None and cfg0["div_cnt"] <= 1)
             sim.step_cycle()
             uo, _, _ = sim.get_outputs()
-            sim.set_inputs(ui_in=uo & 1)
+            wire_bit = uo & 1
+            sim.set_inputs(ui_in=wire_bit)
+            if bit_tick:
+                wire_samples.append(wire_bit)
             if sim.lanes[0].halted and sim.lanes[1].halted:
+                tx_done = True
                 break
 
-        assert sim.lanes[0].halted and sim.lanes[1].halted, f"timeout on {lc_name}"
+        assert tx_done and sim.lanes[0].halted and sim.lanes[1].halted, f"timeout on {lc_name}"
+        if stuff_same and stuff_len > 0:
+            # No run of (stuff_len + 1) identical bits may ever appear on the wire
+            bad_runs = ("0" * (stuff_len + 1), "1" * (stuff_len + 1))
+            wire_str = "".join(str(b) for b in wire_samples)
+            assert bad_runs[0] not in wire_str and bad_runs[1] not in wire_str, (
+                f"stuff violation on {payload:#06x}: {wire_str}"
+            )
         rx_val = sim.pop_rx(1)
         assert rx_val == payload, f"{lc_name}: expected {payload:#06x}, got {rx_val:#06x}"
 
@@ -260,7 +276,7 @@ def test_protocol_4_generic_crc_16_and_32():
         mov("POLYH", "R0"),
         ldi("R0", crc),
         mov("CRCCHKL", "R0"),
-        link("CRC_RST", cnt=16),     # cnt[0]=0 -> expects 0x0000FFFF
+        crc_rst(),                   # crc32=0 -> expects 0x0000FFFF
         ldi("R1", data16),
         link("CRC_REG", reg_sel="R1", cnt=16),
         link("CRC_CHK"),
@@ -297,7 +313,7 @@ def test_protocol_4_generic_crc_16_and_32():
         mov("CRCCHKL", "R0"),
         ldi("R0", 0xDEBB),
         mov("CRCCHKH", "R0"),
-        link("CRC_RST", cnt=16),     # cnt[0]=0 -> 0xFFFFFFFF
+        crc_rst(),                   # crc32=1 -> expects 0xFFFFFFFF
         ldi("R1", words[0]),
         link("CRC_REG", reg_sel="R1", cnt=16),
         ldi("R1", words[1]),
@@ -318,3 +334,71 @@ def test_protocol_4_generic_crc_16_and_32():
     sim32.run(300)
     st32 = sim32.pop_rx(0)
     assert st32 is not None and (st32 & 0x21) == 0x21
+
+
+def test_protocol_5_at_and_ser_at_fixes():
+    """Verify SERBUSY covers deferred .SER .AT and immediate IN/XCHG .AT execute properly."""
+    # 1) Deferred OUT .SER .AT followed by wait_ser(): wait_ser() must stall until transfer completes
+    ser_at_prog = [
+        set_pins(1),
+        ldi("R0", 4),
+        mov("SERDIV", "R0"),
+        ldi("R0", 0),
+        mov("LCCFG", "R0"),
+        mov("SERCFG", "R0"),
+        *linecode("nrz"),
+        ldi("R0", 0xA5),
+        mov("OSR", "R0"),
+        ldi("R0", 60),
+        mov("TCMP", "R0"),
+        out("PINS", cnt=8, ser=True, at=True),
+        wait_ser(),
+        mov("R1", "TIME"),
+        mov("ISR", "R1"),
+        push(blk=True),
+        halt(),
+    ]
+    sim = ChronIOISS()
+    sim.load(assemble(ser_at_prog))
+    sim.enable_lane(0, start_pc=0)
+
+    wire_bits = []
+    for _ in range(400):
+        cfg0 = sim.lanes[0].ser_cfg
+        bit_tick = bool(sim.lanes[0].ser_busy and cfg0 is not None and cfg0["div_cnt"] <= 1)
+        sim.step_cycle()
+        if bit_tick:
+            uo, _, _ = sim.get_outputs()
+            wire_bits.append(uo & 1)
+        if sim.lanes[0].halted:
+            break
+
+    assert sim.lanes[0].halted
+    rx_time = sim.pop_rx(0)
+    assert rx_time is not None and rx_time >= 60 + 8 * 4, f"wait_ser woke early at TIME={rx_time}"
+    rx_word = sum((b << i) for i, b in enumerate(wire_bits))
+    assert rx_word == 0xA5, f"Expected 0xA5, got {rx_word:#04x}"
+
+    # 2) Immediate IN .AT & XCHG .AT (TIME >= TCMP, at_due == 1)
+    imm_at_prog = [
+        ldi("R0", 0),
+        mov("TCMP", "R0"),
+        ldi("R0", 0x3C),
+        mov("OSR", "R0"),
+        nop(delay=10),              # ensure TIME > TCMP
+        xchg(cnt=8, at=True),       # immediate XCHG .AT: outputs 0x3C, captures ui_in=0x5A
+        push(blk=True),
+        in_("PINS", cnt=8, at=True),  # immediate IN .AT: captures ui_in=0x5A
+        push(blk=True),
+        halt(),
+    ]
+    sim2 = ChronIOISS()
+    sim2.load(assemble(imm_at_prog))
+    sim2.set_inputs(ui_in=0x5A)
+    sim2.enable_lane(0, start_pc=0)
+    sim2.run(200)
+    assert sim2.lanes[0].halted
+    uo, _, _ = sim2.get_outputs()
+    assert (uo & 0xFF) == 0x3C
+    assert sim2.pop_rx(0) == 0x5A00
+    assert sim2.pop_rx(0) == 0x5A00

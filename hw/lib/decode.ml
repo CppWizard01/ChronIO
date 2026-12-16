@@ -58,6 +58,8 @@ module O = struct
     set_hi      : 'a [@bits 1];
     fifo_block  : 'a [@bits 1];
     fifo_cond   : 'a [@bits 1];
+    push_other  : 'a [@bits 1];
+    push_dst    : 'a [@bits 2];
     wait_mode   : 'a [@bits 2];
     wait_pol    : 'a [@bits 2];
     wait_src    : 'a [@bits 4];
@@ -95,7 +97,7 @@ let create (i : _ I.t) : _ O.t =
   let is_loop = is LOOP in
   let is_sys  = (is SYS)  &: ~:(bit i.instr 18) in
   let is_wait = (is WAIT) &: ~:(bit i.instr 18) in
-  let is_link = (is LINK) &: (subop <=:. 7) &: (i.has_link) in
+  let is_link = (is LINK) &: ~:(bit i.instr 18) &: (i.has_link) in
 
   let delay = Slice.delay i.instr in
   let sideset = Slice.sideset i.instr in
@@ -119,6 +121,8 @@ let create (i : _ I.t) : _ O.t =
   let set_hi      = bit i.instr 14 in
   let fifo_block  = bit i.instr 18 in
   let fifo_cond   = bit i.instr 17 in
+  let push_other  = bit i.instr 16 in
+  let push_dst    = select i.instr 15 14 in
   let wait_mode   = select i.instr 17 16 in
   let wait_pol    = select i.instr 15 14 in
   let wait_src    = select i.instr 13 10 in
@@ -160,6 +164,6 @@ let create (i : _ I.t) : _ O.t =
     subop; addr; imm; imm8; use_imm; sys_arg; pin_sel; sfr_dst; sfr_src;
     mov_op; bit_fn; bit_idx; rd_idx; rs_idx; rt_idx;
     timed; ser; cnt; cnt_raw_lsb; out_dst; in_src; io_op; set_dir; set_hi;
-    fifo_block; fifo_cond; wait_mode; wait_pol; wait_src; wait_src_b;
+    fifo_block; fifo_cond; push_other; push_dst; wait_mode; wait_pol; wait_src; wait_src_b;
     wait_tmo_en; wait_sync; loop_use_x; loop_cnt; loop_len;
   }

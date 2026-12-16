@@ -124,8 +124,19 @@ def wait_evt(evt: int = 0, auto_clear: bool = True, tmo: bool = False,
              delay: int = 0, sideset: int = 0) -> Stmt:
     return wait("INTERNAL", int(auto_clear), 1, evt, tmo, False, delay, sideset)
 
-def wait_ser(delay: int = 0, sideset: int = 0) -> Stmt:  return wait("INTERNAL", 0, 2, 0, False, False, delay, sideset)
-def wait_fifo(delay: int = 0, sideset: int = 0) -> Stmt: return wait("INTERNAL", 0, 3, 0, False, False, delay, sideset)
+def wait_pin2(pol: int = 0, tmo: bool = False, sync_tcmp: bool = False,
+              delay: int = 0, sideset: int = 0) -> Stmt:
+    return wait("PIN2", pol, 0, 0, tmo, sync_tcmp, delay, sideset)
+
+def wait_sync8(pattern: int, tmo: bool = False, sync_tcmp: bool = False,
+               delay: int = 0, sideset: int = 0) -> Stmt:
+    return wait("SYNC8", 0, pattern & 0xF, (pattern >> 4) & 0xF, tmo, sync_tcmp, delay, sideset)
+
+def wait_ser(tmo: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
+    return wait("INTERNAL", 0, 2, 0, tmo, False, delay, sideset)
+
+def wait_fifo(rx: bool = False, tmo: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
+    return wait("INTERNAL", int(rx), 3, 0, tmo, False, delay, sideset)
 
 
 # --- I/O & FIFOs ---
@@ -147,8 +158,10 @@ def xchg(cnt: int = 1, ser: bool = False, at: bool = False,
          delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("XCHG", delay, sideset, at=int(at), cnt=encode_cnt4(cnt), ser=int(ser)))
 
-def push(blk: bool = True, iffull: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
-    return Raw(pack_op("PUSH", delay, sideset, blk=int(blk), iffull=int(iffull)))
+def push(blk: bool = True, iffull: bool = False, other: bool = False, dst_lane: int = 0,
+         delay: int = 0, sideset: int = 0) -> Stmt:
+    return Raw(pack_op("PUSH", delay, sideset, blk=int(blk), iffull=int(iffull),
+                       other=int(other), dst_lane=dst_lane & 0x3))
 
 def pull(blk: bool = True, ifempty: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("PULL", delay, sideset, blk=int(blk), ifempty=int(ifempty)))
@@ -176,6 +189,9 @@ def link(fn: str, reg_sel: Union[str, int] = 0, cnt: int = 1, imm8: int = 0,
     return Raw(pack_op("LINK", delay, sideset, fn=LINK_OPS[fn], reg_sel=gpr(reg_sel),
                        cnt=encode_cnt4(cnt), imm8=imm8))
 
+def crc_rst(zero: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
+    return link("CRC_RST", cnt=1 if zero else 16, delay=delay, sideset=sideset)
+
 def lc_lut(slot: int, imm8: int, delay: int = 0, sideset: int = 0) -> Stmt:
     if not 0 <= slot <= 4:
         raise ValueError(f"Line-codec LUT slot out of range 0..4: {slot}")
@@ -183,7 +199,8 @@ def lc_lut(slot: int, imm8: int, delay: int = 0, sideset: int = 0) -> Stmt:
                 delay=delay, sideset=sideset)
 
 def lccfg(two_phase: bool = False, stuff_len: int = 0, dpll: bool = False,
-          crc32: bool = False, stuff_same: bool = False, diff: bool = False) -> int:
+          crc32: bool = False, stuff_same: bool = False, diff: bool = False,
+          stream: bool = False, crc_auto: bool = False) -> int:
     if not 0 <= stuff_len <= 7:
         raise ValueError(f"stuff_len out of range 0..7: {stuff_len}")
     return (
@@ -193,6 +210,8 @@ def lccfg(two_phase: bool = False, stuff_len: int = 0, dpll: bool = False,
         | (int(crc32) << 5)
         | (int(stuff_same) << 6)
         | (int(diff) << 7)
+        | (int(stream) << 8)
+        | (int(crc_auto) << 9)
     )
 
 LINECODE_TABLES = {
@@ -263,6 +282,28 @@ def assemble(program: Iterable[Stmt]) -> List[int]:
             else:
                 words.append(pack_op("CALL", s.delay, s.sideset, addr=addr))
     return words
+
+
+def assemble_multi(*programs: Iterable[Stmt]) -> tuple[List[int], List[int]]:
+    """Assemble multiple lane programs sequentially into one shared IMEM image with relocated JMP/CALL PCs."""
+    from sw.chronio_isa import OPCODE_NAMES, unpack_instr
+    all_words: List[int] = []
+    start_pcs: List[int] = []
+    for prog in programs:
+        base = len(all_words)
+        start_pcs.append(base)
+        for w in assemble(prog):
+            u = unpack_instr(w)
+            op = OPCODE_NAMES[u["opcode"]]
+            if op in ("JMP", "CALL"):
+                addr = (w & 0x3FF) + base
+                if addr >= IMEM_DEPTH:
+                    raise ValueError(f"Relocated target {addr} exceeds {IMEM_DEPTH}")
+                w = (w & ~0x3FF) | (addr & 0x3FF)
+            all_words.append(w)
+    if len(all_words) > IMEM_DEPTH:
+        raise ValueError(f"Combined IMEM size {len(all_words)} exceeds {IMEM_DEPTH}")
+    return all_words, start_pcs
 
 
 def to_hex(words: Iterable[int]) -> str:

@@ -36,7 +36,7 @@ module Opcode = struct
     | IN         (* 0x06: Shift cnt bits (1..16, 0=16) in to ISR (ser=0: parallel 1-cycle, ser=1: serial stream at SERDIV through LCCFG) *)
     | SET        (* 0x07: Write 8-bit immediate to PINS (dir=0) or PINDIRS (dir=1); hi=0 writes [7:0], hi=1 writes [15:8] *)
     | MOV        (* 0x08: Move data between registers with optional transform (NONE, INV, BREV, BSWAP) *)
-    | PUSH       (* 0x09: Push ISR to Receive FIFO *)
+    | PUSH       (* 0x09: Push ISR to own Receive FIFO (other=0) or to dst_lane's Transmit FIFO (other=1) *)
     | PULL       (* 0x0A: Pull Transmit FIFO to OSR *)
     | LDI        (* 0x0B: Load 16-bit immediate into GPR R0..R7 *)
     | ALU        (* 0x0C: Arithmetic and Logic Operations *)

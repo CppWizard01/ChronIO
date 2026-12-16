@@ -23,7 +23,7 @@
 | `0x06` | **IN** | `at[18] rsvd[17:16] src[15:12] cnt[11:8] op[7:6] ser[5] rsvd2[4:0]` | Shift cnt bits (1..16, 0=16) in to ISR (ser=0: parallel 1-cycle, ser=1: serial stream at SERDIV through LCCFG) |
 | `0x07` | **SET** | `at[18] rsvd[17:16] dir[15] hi[14] rsvd2[13:8] imm8[7:0]` | Write 8-bit immediate to PINS (dir=0) or PINDIRS (dir=1); hi=0 writes [7:0], hi=1 writes [15:8] |
 | `0x08` | **MOV** | `dst[18:14] src[13:9] op[8:7] rsvd[6:0]` | Move data between registers with optional transform (NONE, INV, BREV, BSWAP) |
-| `0x09` | **PUSH** | `blk[18] iffull[17] rsvd[16:0]` | Push ISR to Receive FIFO |
+| `0x09` | **PUSH** | `blk[18] iffull[17] other[16] dst_lane[15:14] rsvd[13:0]` | Push ISR to own Receive FIFO (other=0) or to dst_lane's Transmit FIFO (other=1) |
 | `0x0A` | **PULL** | `blk[18] ifempty[17] rsvd[16:0]` | Pull Transmit FIFO to OSR |
 | `0x0B` | **LDI** | `rd[18:16] imm16[15:0]` | Load 16-bit immediate into GPR R0..R7 |
 | `0x0C` | **ALU** | `fn[18:15] rd[14:12] rs[11:9] imm_en[8] rt_imm8[7:0]` | Arithmetic and Logic Operations |

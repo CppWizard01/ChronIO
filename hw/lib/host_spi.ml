@@ -95,20 +95,22 @@ let create (i : _ I.t) : _ O.t =
   let imem_we     = Variable.reg spec ~width:1 in
   let imem_re     = Variable.reg spec ~width:1 in
   let imem_re_d1  = Variable.reg spec ~width:1 in
-  let tx_we       = Variable.reg spec ~width:1 in
-  let rx_re       = Variable.reg spec ~width:1 in
-  let rx_pop_req  = Variable.reg spec ~width:1 in
-  let cfg_en_we   = Variable.reg spec ~width:1 in
-  let cfg_halt_we = Variable.reg spec ~width:1 in
-  let cfg_pc_we   = Variable.reg spec ~width:1 in
-  let irq_clr     = Variable.reg spec ~width:1 in
+  let tx_we           = Variable.reg spec ~width:1 in
+  let rx_re           = Variable.reg spec ~width:1 in
+  let rx_peek_req     = Variable.reg spec ~width:1 in
+  let cfg_en_we       = Variable.reg spec ~width:1 in
+  let cfg_halt_we     = Variable.reg spec ~width:1 in
+  let cfg_pc_we       = Variable.reg spec ~width:1 in
+  let irq_clr         = Variable.reg spec ~width:1 in
 
-  let imem_addr = Variable.reg spec_no_rst ~width:10 in
-  let data_buf  = Variable.reg spec_no_rst ~width:32 in
-  let fifo_lane = Variable.reg spec_no_rst ~width:2 in
-  let cfg_lane  = Variable.reg spec_no_rst ~width:2 in
-  let cfg_en    = Variable.reg spec_no_rst ~width:1 in
-  let cfg_halt  = Variable.reg spec_no_rst ~width:1 in
+  let imem_addr       = Variable.reg spec_no_rst ~width:10 in
+  let data_buf        = Variable.reg spec_no_rst ~width:32 in
+  let fifo_lane       = Variable.reg spec_no_rst ~width:2 in
+  let cfg_lane        = Variable.reg spec_no_rst ~width:2 in
+  let cfg_en          = Variable.reg spec_no_rst ~width:1 in
+  let cfg_halt        = Variable.reg spec_no_rst ~width:1 in
+  let lctrl_en_pend   = Variable.reg spec_no_rst ~width:1 in
+  let lctrl_halt_pend = Variable.reg spec_no_rst ~width:1 in
 
   let live_status = i.rx_rdy @: i.tx_rdy in
 
@@ -130,7 +132,7 @@ let create (i : _ I.t) : _ O.t =
     imem_re_d1  <-- imem_re.value;
     tx_we       <-- gnd;
     rx_re       <-- gnd;
-    rx_pop_req  <-- gnd;
+    rx_peek_req <-- gnd;
     cfg_en_we   <-- gnd;
     cfg_halt_we <-- gnd;
     cfg_pc_we   <-- gnd;
@@ -145,9 +147,8 @@ let create (i : _ I.t) : _ O.t =
       data_buf <-- (select data_buf.value 31 24 @: select i.imem_dout 23 0);
     ];
 
-    when_ (cs_active &: rx_pop_req.value) [
+    when_ (cs_active &: rx_peek_req.value) [
       tx_shift <-- select i.rx_dout 15 8;
-      rx_re    <-- vdd;
       data_buf <-- (select data_buf.value 31 8 @: select i.rx_dout 7 0);
     ];
 
@@ -250,14 +251,16 @@ let create (i : _ I.t) : _ O.t =
           ];
 
           Lctrl_b1, [
-            cfg_en_we   <-- bit rx_next 7;
-            cfg_en      <-- bit rx_next 6;
-            cfg_halt_we <-- bit rx_next 5;
-            cfg_halt    <-- bit rx_next 4;
-            cfg_lane    <-- select rx_next 1 0;
+            cfg_en   <-- bit rx_next 6;
+            cfg_halt <-- bit rx_next 4;
+            cfg_lane <-- select rx_next 1 0;
             if_ (bit rx_next 3) [
+              lctrl_en_pend   <-- bit rx_next 7;
+              lctrl_halt_pend <-- bit rx_next 5;
               sm.set_next Lctrl_pch;
             ] [
+              cfg_en_we   <-- bit rx_next 7;
+              cfg_halt_we <-- bit rx_next 5;
               sm.set_next Cmd;
             ];
           ];
@@ -266,8 +269,10 @@ let create (i : _ I.t) : _ O.t =
             sm.set_next Lctrl_pcl;
           ];
           Lctrl_pcl, [
-            imem_addr <-- (select imem_addr.value 9 8 @: rx_next);
-            cfg_pc_we <-- vdd;
+            imem_addr   <-- (select imem_addr.value 9 8 @: rx_next);
+            cfg_pc_we   <-- vdd;
+            cfg_en_we   <-- lctrl_en_pend.value;
+            cfg_halt_we <-- lctrl_halt_pend.value;
             sm.set_next Cmd;
           ];
 
@@ -287,18 +292,19 @@ let create (i : _ I.t) : _ O.t =
           ];
 
           Rx_lane, [
-            fifo_lane  <-- select rx_next 1 0;
-            rx_pop_req <-- vdd;
-            byte_idx   <-- zero 3;
+            fifo_lane   <-- select rx_next 1 0;
+            rx_peek_req <-- vdd;
+            byte_idx    <-- zero 3;
             sm.set_next Rx_d;
           ];
           Rx_d, [
             if_ (byte_idx.value ==:. 0) [
               tx_shift <-- select data_buf.value 7 0;
+              rx_re    <-- vdd;
               byte_idx <-- of_int ~width:3 1;
             ] [
-              rx_pop_req <-- vdd;
-              byte_idx   <-- zero 3;
+              rx_peek_req <-- vdd;
+              byte_idx    <-- zero 3;
             ];
           ];
 

@@ -26,9 +26,6 @@ module I = struct
     ret_en  : 'a;
     halt_en : 'a;
 
-    dly_we  : 'a;
-    dly_din : 'a [@bits 5];
-
     loop_we  : 'a;
     loop_len : 'a [@bits 10];
     loop_cnt : 'a [@bits 16];
@@ -39,8 +36,8 @@ module I = struct
     c_in     : 'a;
     t_we     : 'a;
     t_in     : 'a;
+    dly_din  : 'a [@bits 5];
     late_set : 'a;
-    late_clr : 'a;
   } [@@deriving hardcaml]
 end
 
@@ -95,7 +92,7 @@ let create (i : _ I.t) : _ O.t =
       halt <-- vdd;
     ] [];
 
-    if_ (i.commit &: i.dly_we) [
+    if_ i.commit [
       dly_cnt <-- i.dly_din;
     ] @@ elif (i.slot_en &: en.value &: ~:(halt.value) &: (dly_cnt.value <>:. 0)) [
       dly_cnt <-- dly_cnt.value -:. 1;
@@ -147,11 +144,7 @@ let create (i : _ I.t) : _ O.t =
     when_ (i.commit &: i.c_we) [ c <-- i.c_in ];
     when_ i.t_we               [ t <-- i.t_in ];
 
-    if_ i.late_set [
-      late <-- vdd;
-    ] @@ elif i.late_clr [
-      late <-- gnd;
-    ] [];
+    when_ i.late_set [ late <-- vdd ];
   ];
 
   { O.

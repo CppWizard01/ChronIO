@@ -76,18 +76,19 @@ let create (i : _ I.t) : _ O.t =
   let sync8_byte  = mux2 sync8_shift (select i.isr_lo 6 0 @: sync8_bit) i.isr_lo in
   let sync8_hit   = active.value &: (sync8_byte ==: (cfg_b.value @: cfg_a.value)) in
 
+  let pin2_cases  =
+    [ cur1 &: in_base_prv &: ~:in_base_cur;
+      cur1 &: ~:in_base_prv &: in_base_cur;
+      ~:in_base_cur &: ~:cur1;
+      in_base_cur ^: cur1;
+    ]
+  in
+
   let eval_cond ~mode ~pol ~a ~b ~sync8_hit =
     let pin_cur0 = mux a (bits_lsb i.pins_in) in
     let pin_prv0 = mux a (bits_lsb i.pins_prev) in
     let pin1_hit = mux pol [ ~:pin_cur0; pin_cur0; ~:pin_prv0 &: pin_cur0; pin_prv0 &: ~:pin_cur0 ] in
-    let pin2_hit =
-      mux pol
-        [ cur1 &: in_base_prv &: ~:in_base_cur;
-          cur1 &: ~:in_base_prv &: in_base_cur;
-          ~:in_base_cur &: ~:cur1;
-          in_base_cur ^: cur1;
-        ]
-    in
+    let pin2_hit = mux pol pin2_cases in
     let int_hit =
       mux (select a 1 0)
         [ i.at_due;

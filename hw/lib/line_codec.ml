@@ -40,11 +40,14 @@ module O = struct
     msb_first   : 'a;
     crc32       : 'a;
     diff_en     : 'a;
+    crc_auto    : 'a;
+    cfg_cnt     : 'a [@bits 5];
     busy        : 'a;
     tx_pin_we   : 'a;
-    tx_line_bit : 'a;
-    osr_shift   : 'a;
-    tx_pull     : 'a;
+    tx_line_bit  : 'a;
+    osr_shift    : 'a;
+    tx_apull_sel : 'a;
+    tx_pull      : 'a;
     isr_shift   : 'a;
     isr_bit     : 'a;
     rx_push     : 'a;
@@ -80,6 +83,7 @@ let create (i : _ I.t) : _ O.t =
   let cfg_tx  = Variable.reg spec_no_rst ~width:1 in
   let cfg_rx  = Variable.reg spec_no_rst ~width:1 in
   let cfg_op  = Variable.reg spec_no_rst ~width:2 in
+  let cfg_cnt = Variable.reg spec_no_rst ~width:5 in
   let rem     = Variable.reg spec_no_rst ~width:5 in
   let tx_hold = Variable.reg spec_no_rst ~width:1 in
   let rx_p0   = Variable.reg spec_no_rst ~width:1 in
@@ -92,6 +96,8 @@ let create (i : _ I.t) : _ O.t =
   let crc32       = bit lccfg.value 5 in
   let stuff_same  = bit lccfg.value 6 in
   let diff_en     = bit lccfg.value 7 in
+  let stream_en   = bit lccfg.value 8 in
+  let crc_auto    = bit lccfg.value 9 in
   let ext_clk     = bit sercfg.value 3 in
   let clk_pin     = select sercfg.value 7 4 in
   let want_rise   = ~:(bit sercfg.value 0 ^: bit sercfg.value 1) in
@@ -124,7 +130,7 @@ let create (i : _ I.t) : _ O.t =
   let tx_1_ones      = mux2 tx_b (tx_ones.value +:. 1) (zero 3) in
   let tx_pay_ones    = mux2 stuff_same tx_same_ones tx_1_ones in
   let tx_pay_stall   = stuff_en &: (tx_pay_ones >=: stuff_len) in
-  let next_tx_ones   = mux2 tx_stuffed_now (zero 3) tx_pay_ones in
+  let next_tx_ones   = mux2 tx_stuffed_now (mux2 stuff_same (of_int ~width:3 1) (zero 3)) tx_pay_ones in
   let next_stuff_stall = mux2 tx_stuffed_now gnd tx_pay_stall in
   let tx_bit_stuffed = mux2 two_phase tx_was_stuffed.value tx_stuffed_now in
 
@@ -136,12 +142,16 @@ let create (i : _ I.t) : _ O.t =
   let rx_drop      = stuff_en &: (rx_ones.value >=: stuff_len) in
   let rx_same_ones = mux2 (rx_b ==: rx_last_bit.value) (rx_ones.value +:. 1) (of_int ~width:3 1) in
   let rx_1_ones    = mux2 rx_b (rx_ones.value +:. 1) (zero 3) in
-  let next_rx_ones = mux2 rx_drop (zero 3) (mux2 stuff_same rx_same_ones rx_1_ones) in
+  let next_rx_ones = mux2 rx_drop (mux2 stuff_same (of_int ~width:3 1) (zero 3)) (mux2 stuff_same rx_same_ones rx_1_ones) in
+
+  let tx_stream_cont = stream_en &: auto_op &: cfg_tx.value &: ~:(cfg_rx.value) &: ~:(i.tx_empty) in
+  let rx_stream_cont = stream_en &: auto_op &: cfg_rx.value &: ~:(cfg_tx.value) &: ~:(i.rx_full) in
 
   let tx_pin_we    = step_tick &: cfg_tx.value in
   let tx_line_bit  = mux2 (two_phase &: half.value) tx_hold.value tx_p0 in
   let osr_shift    = step_tick &: cfg_tx.value &: bit_start &: ~:tx_stuffed_now in
-  let tx_pull      = osr_shift &: auto_op &: i.osr_empty &: ~:(i.tx_empty) in
+  let tx_apull_sel = auto_op &: i.osr_empty &: ~:(i.tx_empty) in
+  let tx_pull      = osr_shift &: tx_apull_sel in
   let isr_shift    = step_tick &: rx_active &: bit_end &: ~:rx_drop in
   let isr_bit      = rx_b in
   let rx_push      = isr_shift &: auto_op &: i.isr_next_full &: ~:(i.rx_full) in
@@ -165,6 +175,7 @@ let create (i : _ I.t) : _ O.t =
       cfg_tx         <-- i.start_tx;
       cfg_rx         <-- i.start_rx;
       cfg_op         <-- i.start_op;
+      cfg_cnt        <-- i.start_cnt;
       rem            <-- i.start_cnt;
     ] @@ elif busy.value [
       when_ (~:ext_clk) [
@@ -199,7 +210,11 @@ let create (i : _ I.t) : _ O.t =
         ];
         when_ payload_done [
           if_ rem_le1 [
-            busy <-- gnd;
+            if_ (tx_stream_cont |: rx_stream_cont) [
+              rem <-- cfg_cnt.value;
+            ] [
+              busy <-- gnd;
+            ];
           ] [
             rem <-- rem.value -:. 1;
           ];
@@ -221,6 +236,10 @@ let create (i : _ I.t) : _ O.t =
     when_ (i.cdr_rst &: ~:step_tick &: ~:(i.start)) [
       div_cnt <-- serdiv_eff;
     ];
+
+    when_ (i.cdr_rst &: stream_en &: ~:(i.start)) [
+      busy <-- gnd;
+    ];
   ];
 
   { O.
@@ -230,10 +249,13 @@ let create (i : _ I.t) : _ O.t =
     msb_first;
     crc32;
     diff_en;
+    crc_auto;
+    cfg_cnt = cfg_cnt.value;
     busy   = busy.value;
     tx_pin_we;
     tx_line_bit;
     osr_shift;
+    tx_apull_sel;
     tx_pull;
     isr_shift;
     isr_bit;

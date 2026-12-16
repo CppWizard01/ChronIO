@@ -86,8 +86,8 @@ opcodes:
     desc: "Move data between registers with optional transform (NONE, INV, BREV, BSWAP)"
   PUSH:
     val: 0x09
-    format: "blk[18] iffull[17] rsvd[16:0]"
-    desc: "Push ISR to Receive FIFO"
+    format: "blk[18] iffull[17] other[16] dst_lane[15:14] rsvd[13:0]"
+    desc: "Push ISR to own Receive FIFO (other=0) or to dst_lane's Transmit FIFO (other=1)"
   PULL:
     val: 0x0A
     format: "blk[18] ifempty[17] rsvd[16:0]"

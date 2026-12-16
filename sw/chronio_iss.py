@@ -166,7 +166,8 @@ class Lane:
         self.t = False
         self.late = False
 
-        # Shift registers & 4-deep FIFOs
+        # Shift registers & FIFOs (8-deep on link Lanes 0..1, 4-deep on Lanes 2..3)
+        self.fifo_depth = 8 if self.has_link else 4
         self.osr = 0
         self.osr_cnt = 16  # 16 => OSR empty
         self.isr = 0
@@ -232,6 +233,12 @@ class Lane:
     def _msb_first(self) -> bool:
         return self.has_link and bool((self._link_val("SERCFG") >> 2) & 1)
 
+    def _is_ser_busy(self) -> bool:
+        return self.has_link and (
+            self.ser_busy
+            or (self.pending_at is not None and self.pending_at[0] == "SER")
+        )
+
     def _crc32_get(self) -> int:
         return ((self._link_val("CRCH") << 16) | self._link_val("CRCL")) & MASK32
 
@@ -270,11 +277,11 @@ class Lane:
                     | (int(self.c) << 1)
                     | (int(self.t) << 2)
                     | (int(self.late) << 3)
-                    | ((len(self.tx_fifo) & 0x7) << 8)
-                    | ((len(self.rx_fifo) & 0x7) << 12)
+                    | ((len(self.tx_fifo) & 0xF) << 8)
+                    | ((len(self.rx_fifo) & 0xF) << 12)
                 )
                 if self.has_link:
-                    status |= (int(self.ser_busy) << 4) | (int(self.crc_ok) << 5)
+                    status |= (int(self._is_ser_busy()) << 4) | (int(self.crc_ok) << 5)
                 return status
             case _:
                 return 0
@@ -303,7 +310,7 @@ class Lane:
             case "TPER":    self.tper = val
             case "EVT":     self.sim.evt = val & 0xFF
             case "FIFO":
-                if len(self.rx_fifo) < FIFO_DEPTH:
+                if len(self.rx_fifo) < self.fifo_depth:
                     self.rx_fifo.append(val)
             case "PINCFG0": self.pincfg0 = val
             case "PINCFG1": self.pincfg1 = val
@@ -328,7 +335,14 @@ class Lane:
         else:
             self.isr = ((self.isr >> n) | (bits << (16 - n))) & MASK16
         self.isr_cnt = min(16, self.isr_cnt + n)
-        if autopush and self.isr_cnt >= 16 and len(self.rx_fifo) < FIFO_DEPTH:
+        if autopush and self.isr_cnt >= 16 and len(self.rx_fifo) < self.fifo_depth:
+            if (self._link_val("LCCFG") >> 9) & 1 and self.has_link:
+                crc = self._crc32_get()
+                poly = self._poly32()
+                cfg_n = self.ser_cfg["cfg_n"] if self.ser_cfg is not None else 16
+                for i in range(cfg_n):
+                    crc = crc32_step(crc, (self.isr >> i) & 1, poly)
+                self._crc32_set(crc)
             self.rx_fifo.append(self.isr)
             self.isr = 0
             self.isr_cnt = 0
@@ -434,6 +448,7 @@ class Lane:
         self.ser_cfg = {
             "kind": p["kind"],      # "OUT", "IN", or "XCHG"
             "rem": p["n"],
+            "cfg_n": p["n"],
             "op": p["op"],
             "div_cnt": max(1, self._link_val("SERDIV")),
             "half": 0,
@@ -468,11 +483,18 @@ class Lane:
             if tx_stuffed_now:
                 tx_b = 0
                 tx_sym_bit = tx_stuffed_bit
-                next_tx_ones = 0
+                next_tx_ones = 1 if stuff_same else 0
                 next_stuff_stall = False
             else:
                 if cfg["op"] == "AUTOPULL" and self.osr_cnt >= 16 and self.tx_fifo:
-                    self.osr = self.tx_fifo.popleft()
+                    word = self.tx_fifo.popleft()
+                    if (lccfg >> 9) & 1:
+                        crc = self._crc32_get()
+                        poly = self._poly32()
+                        for i in range(cfg["cfg_n"]):
+                            crc = crc32_step(crc, (word >> i) & 1, poly)
+                        self._crc32_set(crc)
+                    self.osr = word
                     self.osr_cnt = 0
                 tx_b = self._pop_osr_bits(1) ^ (1 if inv_op else 0)
                 tx_sym_bit = tx_b
@@ -502,7 +524,7 @@ class Lane:
             if not rx_drop:
                 self._push_isr_bits(rx_b, 1, autopush=(cfg["op"] == "AUTOPUSH"))
             if rx_drop:
-                self.rx_ones = 0
+                self.rx_ones = 1 if stuff_same else 0
             elif stuff_same:
                 self.rx_ones = (self.rx_ones + 1) if rx_b == self.rx_last_bit else 1
             else:
@@ -517,9 +539,16 @@ class Lane:
         if payload_done:
             cfg["rem"] -= 1
 
+        stream_en = bool((lccfg >> 8) & 1)
+        tx_stream_cont = stream_en and cfg["op"] == "AUTOPULL" and do_tx and (not do_rx) and bool(self.tx_fifo)
+        rx_stream_cont = stream_en and cfg["op"] == "AUTOPUSH" and do_rx and (not do_tx) and (len(self.rx_fifo) < self.fifo_depth)
         if cfg["rem"] <= 0:
-            self.ser_busy = False
-            self.ser_cfg = None
+            if tx_stream_cont or rx_stream_cont:
+                cfg["rem"] = cfg["cfg_n"]
+                cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
+            else:
+                self.ser_busy = False
+                self.ser_cfg = None
         else:
             cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
 
@@ -555,8 +584,8 @@ class Lane:
             match src_a & 3:
                 case 0: return time_delta_signed(self.tcmp, self.sim.time) <= 0
                 case 1: return bool((self.sim.evt >> (src_b & 7)) & 1)
-                case 2: return not self.ser_busy if self.has_link else True
-                case 3: return (len(self.tx_fifo) > 0) if (pol & 1) == 0 else (len(self.rx_fifo) < FIFO_DEPTH)
+                case 2: return not self._is_ser_busy()
+                case 3: return (len(self.tx_fifo) > 0) if (pol & 1) == 0 else (len(self.rx_fifo) < self.fifo_depth)
         return False
 
     def _on_wait_wake(self, mode: str, pol: int, src_a: int, src_b: int, sync_tcmp: bool) -> None:
@@ -644,9 +673,9 @@ class Lane:
             case "PIN":     return bool((self.sim.read_pins() >> pin_sel) & 1)
             case "NPIN":    return not bool((self.sim.read_pins() >> pin_sel) & 1)
             case "OSRE":    return self.osr_cnt >= 16
-            case "RXF":     return len(self.rx_fifo) >= FIFO_DEPTH
+            case "RXF":     return len(self.rx_fifo) >= self.fifo_depth
             case "TXE":     return len(self.tx_fifo) == 0
-            case "SERBUSY": return self.ser_busy if self.has_link else False
+            case "SERBUSY": return self._is_ser_busy()
             case "T":       return self.t
             case "EVT":     return bool(self.sim.evt & (1 << self._evt_sel()))
             case "CRCOK":   return self.crc_ok if self.has_link else False
@@ -726,9 +755,15 @@ class Lane:
             case "PUSH":
                 if f["iffull"] and self.isr_cnt < 16:
                     return False, None
-                if len(self.rx_fifo) >= FIFO_DEPTH:
-                    return bool(f["blk"]), None
-                self.rx_fifo.append(self.isr)
+                if f.get("other"):
+                    dst = self.sim.lanes[f.get("dst_lane", 0) & 0x3]
+                    if len(dst.tx_fifo) >= dst.fifo_depth:
+                        return bool(f["blk"]), None
+                    dst.tx_fifo.append(self.isr)
+                else:
+                    if len(self.rx_fifo) >= self.fifo_depth:
+                        return bool(f["blk"]), None
+                    self.rx_fifo.append(self.isr)
                 self.isr = 0
                 self.isr_cnt = 0
                 return False, None
@@ -759,12 +794,19 @@ class Lane:
                 if f["at"] and self.pending_at is not None:
                     return True, None
                 if f["ser"] and self.has_link:
-                    if self.ser_busy:
+                    if self._is_ser_busy():
                         return True, None
                     if op_name == "AUTOPULL" and self.osr_cnt >= 16:
                         if not self.tx_fifo:
                             return True, None
-                        self.osr = self.tx_fifo.popleft()
+                        word = self.tx_fifo.popleft()
+                        if (self._link_val("LCCFG") >> 9) & 1:
+                            crc = self._crc32_get()
+                            poly = self._poly32()
+                            for i in range(n):
+                                crc = crc32_step(crc, (word >> i) & 1, poly)
+                            self._crc32_set(crc)
+                        self.osr = word
                         self.osr_cnt = 0
                     payload = {"kind": "OUT", "n": n, "op": op_name}
                     if f["at"]:
@@ -795,11 +837,11 @@ class Lane:
                 n = decode_cnt4(f["cnt"])
                 src = IN_SRC_NAMES.get(f["src"], "NULL")
                 op_name = IN_OP_NAMES.get(f["op"], "NORMAL")
-                if op_name == "AUTOPUSH" and self.isr_cnt >= 16 and len(self.rx_fifo) >= FIFO_DEPTH:
+                if op_name == "AUTOPUSH" and self.isr_cnt >= 16 and len(self.rx_fifo) >= self.fifo_depth:
                     return True, None
 
                 if f["ser"] and self.has_link:
-                    if self.ser_busy:
+                    if self._is_ser_busy():
                         return True, None
                     payload = {"kind": "IN", "n": n, "op": op_name}
                     if f["at"]:
@@ -816,7 +858,7 @@ class Lane:
             case "XCHG":
                 n = decode_cnt4(f["cnt"])
                 if f["ser"] and self.has_link:
-                    if self.ser_busy:
+                    if self._is_ser_busy():
                         return True, None
                     payload = {"kind": "XCHG", "n": n, "op": "NORMAL"}
                     if f["at"]:
@@ -893,7 +935,10 @@ class Lane:
                         self.tx_was_stuffed = False
                         self.stuff_stall = False
                     case "CDR_RST":
-                        if self.ser_cfg is not None:
+                        if (self._link_val("LCCFG") >> 8) & 1:
+                            self.ser_busy = False
+                            self.ser_cfg = None
+                        elif self.ser_cfg is not None:
                             self.ser_cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
                     case "LC_LUT":
                         slot = f["cnt"] & 7
@@ -995,10 +1040,10 @@ class ChronIOISS:
 
     # --- Host FIFO & Pin API ---
     def push_tx(self, lane_id: int, word: int) -> bool:
-        fifo = self.lanes[lane_id].tx_fifo
-        if len(fifo) >= FIFO_DEPTH:
+        lane = self.lanes[lane_id]
+        if len(lane.tx_fifo) >= lane.fifo_depth:
             return False
-        fifo.append(word & MASK16)
+        lane.tx_fifo.append(word & MASK16)
         return True
 
     def pop_rx(self, lane_id: int) -> int | None:

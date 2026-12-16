@@ -46,11 +46,9 @@ let create (i : _ I.t) : _ O.t =
   let par_y = (zero 15) @: (tree ~arity:2 ~f:(reduce ~f:( ^: )) (bits_lsb i.a)) in
 
   let lsb_a   = select i.a 7 0 in
-  let brev8_y = (zero 8) @: (concat_msb (bits_lsb lsb_a)) in
+  let brev8_y = (zero 8) @: (reverse lsb_a) in
 
   (* SHL SHR ASR ROL ROR : 5*)
-
-  let bitrev s = concat_msb (bits_lsb s) in
 
   let sh_amt = select i.b 3 0 in
 
@@ -65,14 +63,14 @@ let create (i : _ I.t) : _ O.t =
     let shifted = upper @: select x 15 amt in
   mux2 sel shifted x in
 
-  let s0 = mux2 is_left (bitrev i.a) i.a in
+  let s0 = mux2 is_left (reverse i.a) i.a in
 
-  let s1 = shift_stage s0 ~sel:(select sh_amt 0 0) ~amt:1 ~is_rot ~fill:fill_bit in
-  let s2 = shift_stage s1 ~sel:(select sh_amt 1 1) ~amt:2 ~is_rot ~fill:fill_bit in
-  let s3 = shift_stage s2 ~sel:(select sh_amt 2 2) ~amt:4 ~is_rot ~fill:fill_bit in
-  let s4 = shift_stage s3 ~sel:(select sh_amt 3 3) ~amt:8 ~is_rot ~fill:fill_bit in
+  let s1 = shift_stage s0 ~sel:(bit sh_amt 0) ~amt:1 ~is_rot ~fill:fill_bit in
+  let s2 = shift_stage s1 ~sel:(bit sh_amt 1) ~amt:2 ~is_rot ~fill:fill_bit in
+  let s3 = shift_stage s2 ~sel:(bit sh_amt 2) ~amt:4 ~is_rot ~fill:fill_bit in
+  let s4 = shift_stage s3 ~sel:(bit sh_amt 3) ~amt:8 ~is_rot ~fill:fill_bit in
 
-  let shift_y = mux2 is_left (bitrev s4) s4 in
+  let shift_y = mux2 is_left (reverse s4) s4 in
 
   (* Assigning Values *)
 
