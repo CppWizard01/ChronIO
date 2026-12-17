@@ -33,6 +33,7 @@ let create ?(depth = 4) (i : _ I.t) : _ O.t =
   let wr_ptr  = Variable.reg spec   ~width:ptr_w in
   let empty_r = Variable.reg spec_1 ~width:1 in
   let full_r  = Variable.reg spec   ~width:1 in
+  let head_r  = Variable.reg spec   ~width:16 in
 
   let mem = Array.init depth ~f:(fun _ -> Variable.reg spec_no_rst ~width:16) in
 
@@ -45,8 +46,10 @@ let create ?(depth = 4) (i : _ I.t) : _ O.t =
   let at_1      = level ==:. 1 in
   let at_max_m1 = level ==:. (depth - 1) in
 
-  let rd_idx = select rd_ptr.value (idx_w - 1) 0 in
-  let wr_idx = select wr_ptr.value (idx_w - 1) 0 in
+  let rd_idx      = select rd_ptr.value (idx_w - 1) 0 in
+  let rd_idx_next = rd_idx +:. 1 in
+  let wr_idx      = select wr_ptr.value (idx_w - 1) 0 in
+  let next_mem    = mux rd_idx_next (List.init depth ~f:(fun k -> mem.(k).value)) in
 
   compile [
     when_ do_push [
@@ -59,10 +62,20 @@ let create ?(depth = 4) (i : _ I.t) : _ O.t =
       rd_ptr <-- rd_ptr.value +:. 1;
     ];
 
+    if_ (empty &: do_push) [
+      head_r <-- i.wr_data;
+    ] @@ elif do_pop [
+      if_ at_1 [
+        head_r <-- mux2 do_push i.wr_data (zero 16);
+      ] [
+        head_r <-- next_mem;
+      ];
+    ] [];
+
     empty_r <-- mux2 (do_push ^: do_pop) (do_pop &: at_1) empty_r.value;
     full_r  <-- mux2 (do_push ^: do_pop) (do_push &: at_max_m1) full_r.value;
   ];
 
-  let rd_data = mux2 empty (zero 16) (mux rd_idx (List.init depth ~f:(fun k -> mem.(k).value))) in
+  let rd_data = head_r.value in
 
 {O. rd_data; empty; full; level = uresize level 4}
