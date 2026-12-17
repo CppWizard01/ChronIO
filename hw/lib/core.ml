@@ -916,6 +916,13 @@ let create (i : _ I.t) : _ O.t =
     let ser_isr_shift = if l < 2 then codecs.(l).isr_shift else gnd in
     let ser_isr_bit   = if l < 2 then codecs.(l).isr_bit   else gnd in
     let ser_rx_push   = if l < 2 then codecs.(l).rx_push   else gnd in
+    let ser_isr_next =
+      if l < 2 then
+        mux2 codecs.(l).msb_first
+          (select shifters.(l).isr 14 0 @: ser_isr_bit)
+          (ser_isr_bit @: select shifters.(l).isr 15 1)
+      else zero 16
+    in
     let crc_osr_shift = if l < 2 then is_ex_lane &: ex_valid.value &: ex_is_link.value &: (ex_subop.value ==:. 2) else gnd in
 
     let bit_isr_shift  = ser_isr_shift |: waits.(l).sync8_shift in
@@ -933,7 +940,10 @@ let create (i : _ I.t) : _ O.t =
     tx_push_data_w.(l) <== mux2 host_to_tx i.host_tx_data ex_isr_src;
     tx_pop_w.(l)       <== (pull_fire |: apull_fire |: ser_tx_pull |: mov_rd 16);
     rx_push_w.(l)      <== (own_push_fire |: apush_fire |: ser_rx_push |: mov_wr 16);
-    rx_push_data_w.(l) <== mux2 (mov_wr 16) mov_result (mux2 (apush_fire |: ser_rx_push) shifters.(l).isr_next shifters.(l).isr);
+    rx_push_data_w.(l) <==
+      mux2 (mov_wr 16) mov_result
+        (mux2 ser_rx_push ser_isr_next
+          (mux2 apush_fire shifters.(l).isr_next shifters.(l).isr));
     rx_pop_w.(l)       <== (i.host_rx_re &: is_host_lane);
 
     osr_apull_w.(l)     <== (apull_fire |: ser_tx_pull);
@@ -974,7 +984,7 @@ let create (i : _ I.t) : _ O.t =
       crc_feed_en_w.(l)   <== ((is_crc_op 1 |: is_crc_op 2 |: is_crc_op 3) |: ser_crc_en);
       crc_feed_data_w.(l) <==
         mux2 ser_crc_tx tx_fifos.(l).rd_data
-          (mux2 ser_crc_rx shifters.(l).isr_next
+          (mux2 ser_crc_rx ser_isr_next
             (mux2 (ex_subop.value ==:. 1) ex_rs.value
               (mux2 (ex_subop.value ==:. 2) ex_osr_data shifters.(l).isr)));
       crc_feed_cnt_w.(l)  <==
