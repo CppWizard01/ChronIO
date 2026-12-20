@@ -1,0 +1,655 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1211" height="1603" viewBox="0 0 1211 1603">
+<defs>
+  <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="8" height="8" fill="#EAE0D0"/>
+    <line x1="0" y1="0" x2="0" y2="8" stroke="#D2C2AC" stroke-width="2.2"/>
+  </pattern>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+    <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#E9DFCF" stroke-width="1"/>
+  </pattern>
+</defs>
+<rect width="100%" height="100%" fill="#F4EDE2"/>
+<rect width="100%" height="100%" fill="url(#grid)"/>
+<rect x="14" y="14" width="1183" height="1575" rx="12" fill="none" stroke="#DDD0BE" stroke-width="1.5"/>
+<style>
+  .h1     { font-family: Georgia, "Times New Roman", serif; font-size: 26px; font-weight: 700; fill: #23150D; letter-spacing: 1px; text-anchor: middle; }
+  .sub    { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; fill: #6E5849; text-anchor: middle; letter-spacing: 0.4px; }
+  .row-t  { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 15px; font-weight: 700; fill: #23150D; }
+  .row-op { font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; fill: #6E5849; }
+  .bit    { font-family: "JetBrains Mono", Consolas, monospace; font-size: 10.5px; fill: #6E5849; }
+  .fld    { font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; font-weight: 600; fill: #FDFBF7; text-anchor: middle; dominant-baseline: central; }
+  .leg    { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+</style>
+<text x="605.5" y="54" class="h1">CHRONIO ISA — 32-BIT INSTRUCTION ENCODINGS</text>
+<text x="605.5" y="76" class="sub">Hardcaml Signal Decoder Reference  •  4 Concurrent Lanes  •  16-bit Datapath</text>
+<rect x="127.5" y="96" width="128" height="26" rx="6" fill="#26140C" stroke="none" stroke-width="1"/>
+<text x="191.5" y="109.0" class="leg" fill="#FDFBF7">Opcode [31:27]</text>
+<rect x="265.5" y="96" width="128" height="26" rx="6" fill="#472818" stroke="none" stroke-width="1"/>
+<text x="329.5" y="109.0" class="leg" fill="#FDFBF7">Delay [26:22]</text>
+<rect x="403.5" y="96" width="128" height="26" rx="6" fill="#693E26" stroke="none" stroke-width="1"/>
+<text x="467.5" y="109.0" class="leg" fill="#FDFBF7">Sideset [21:19]</text>
+<rect x="541.5" y="96" width="128" height="26" rx="6" fill="#8E4B28" stroke="none" stroke-width="1"/>
+<text x="605.5" y="109.0" class="leg" fill="#FDFBF7">Control / Op</text>
+<rect x="679.5" y="96" width="128" height="26" rx="6" fill="#B36B35" stroke="none" stroke-width="1"/>
+<text x="743.5" y="109.0" class="leg" fill="#FDFBF7">Register / Cnt</text>
+<rect x="817.5" y="96" width="128" height="26" rx="6" fill="#CE8C46" stroke="none" stroke-width="1"/>
+<text x="881.5" y="109.0" class="leg" fill="#FDFBF7">Immediate / Addr</text>
+<rect x="955.5" y="96" width="128" height="26" rx="6" fill="url(#hatch)" stroke="#DDD0BE" stroke-width="1"/>
+<text x="1019.5" y="109.0" class="leg" fill="#23150D">Unused</text>
+<rect x="36" y="155" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="195" class="row-t">Common Format</text>
+<text x="54" y="211" class="row-op">[32-bit]</text>
+<clipPath id="clip-row-0"><rect x="211" y="182" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-0)">
+  <rect x="211" y="182" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="197.0" class="fld">opcode</text>
+  <rect x="356" y="182" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="197.0" class="fld">delay</text>
+  <rect x="501" y="182" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="197.0" class="fld">sideset</text>
+  <rect x="588" y="182" width="551" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="863.5" y="197.0" class="fld">operand</text>
+</g>
+<rect x="211" y="182" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="175" class="bit" text-anchor="start">31</text>
+<text x="353" y="175" class="bit" text-anchor="end">27</text>
+<text x="359" y="175" class="bit" text-anchor="start">26</text>
+<text x="498" y="175" class="bit" text-anchor="end">22</text>
+<text x="504" y="175" class="bit" text-anchor="start">21</text>
+<text x="585" y="175" class="bit" text-anchor="end">19</text>
+<text x="591" y="175" class="bit" text-anchor="start">18</text>
+<text x="1136" y="175" class="bit" text-anchor="end">0</text>
+<rect x="36" y="233" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="273" class="row-t">SYS</text>
+<text x="54" y="289" class="row-op">[0x00]</text>
+<clipPath id="clip-row-1"><rect x="211" y="260" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-1)">
+  <rect x="211" y="260" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="275.0" class="fld">opcode</text>
+  <rect x="356" y="260" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="275.0" class="fld">delay</text>
+  <rect x="501" y="260" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="275.0" class="fld">sideset</text>
+  <rect x="588" y="260" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="275.0" class="fld">0</text>
+  <rect x="617" y="260" width="87" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="660.5" y="275.0" class="fld">sys_op</text>
+  <rect x="704" y="260" width="435" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="921.5" y="275.0" class="fld">sys_arg</text>
+</g>
+<rect x="211" y="260" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="253" class="bit" text-anchor="start">31</text>
+<text x="353" y="253" class="bit" text-anchor="end">27</text>
+<text x="359" y="253" class="bit" text-anchor="start">26</text>
+<text x="498" y="253" class="bit" text-anchor="end">22</text>
+<text x="504" y="253" class="bit" text-anchor="start">21</text>
+<text x="585" y="253" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="253" class="bit" text-anchor="middle">18</text>
+<text x="620" y="253" class="bit" text-anchor="start">17</text>
+<text x="701" y="253" class="bit" text-anchor="end">15</text>
+<text x="707" y="253" class="bit" text-anchor="start">14</text>
+<text x="1136" y="253" class="bit" text-anchor="end">0</text>
+<rect x="36" y="311" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="351" class="row-t">JMP</text>
+<text x="54" y="367" class="row-op">[0x01]</text>
+<clipPath id="clip-row-2"><rect x="211" y="338" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-2)">
+  <rect x="211" y="338" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="353.0" class="fld">opcode</text>
+  <rect x="356" y="338" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="353.0" class="fld">delay</text>
+  <rect x="501" y="338" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="353.0" class="fld">sideset</text>
+  <rect x="588" y="338" width="116" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="646.0" y="353.0" class="fld">cond</text>
+  <rect x="704" y="338" width="29" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="733" y="338" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="791.0" y="353.0" class="fld">pin_sel</text>
+  <rect x="849" y="338" width="290" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="994.0" y="353.0" class="fld">addr</text>
+</g>
+<rect x="211" y="338" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="331" class="bit" text-anchor="start">31</text>
+<text x="353" y="331" class="bit" text-anchor="end">27</text>
+<text x="359" y="331" class="bit" text-anchor="start">26</text>
+<text x="498" y="331" class="bit" text-anchor="end">22</text>
+<text x="504" y="331" class="bit" text-anchor="start">21</text>
+<text x="585" y="331" class="bit" text-anchor="end">19</text>
+<text x="591" y="331" class="bit" text-anchor="start">18</text>
+<text x="701" y="331" class="bit" text-anchor="end">15</text>
+<text x="718.5" y="331" class="bit" text-anchor="middle">14</text>
+<text x="736" y="331" class="bit" text-anchor="start">13</text>
+<text x="846" y="331" class="bit" text-anchor="end">10</text>
+<text x="852" y="331" class="bit" text-anchor="start">9</text>
+<text x="1136" y="331" class="bit" text-anchor="end">0</text>
+<rect x="36" y="389" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="429" class="row-t">CALL</text>
+<text x="54" y="445" class="row-op">[0x02]</text>
+<clipPath id="clip-row-3"><rect x="211" y="416" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-3)">
+  <rect x="211" y="416" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="431.0" class="fld">opcode</text>
+  <rect x="356" y="416" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="431.0" class="fld">delay</text>
+  <rect x="501" y="416" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="431.0" class="fld">sideset</text>
+  <rect x="588" y="416" width="261" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="849" y="416" width="290" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="994.0" y="431.0" class="fld">addr</text>
+</g>
+<rect x="211" y="416" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="409" class="bit" text-anchor="start">31</text>
+<text x="353" y="409" class="bit" text-anchor="end">27</text>
+<text x="359" y="409" class="bit" text-anchor="start">26</text>
+<text x="498" y="409" class="bit" text-anchor="end">22</text>
+<text x="504" y="409" class="bit" text-anchor="start">21</text>
+<text x="585" y="409" class="bit" text-anchor="end">19</text>
+<text x="591" y="409" class="bit" text-anchor="start">18</text>
+<text x="846" y="409" class="bit" text-anchor="end">10</text>
+<text x="852" y="409" class="bit" text-anchor="start">9</text>
+<text x="1136" y="409" class="bit" text-anchor="end">0</text>
+<rect x="36" y="467" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="507" class="row-t">RET</text>
+<text x="54" y="523" class="row-op">[0x03]</text>
+<clipPath id="clip-row-4"><rect x="211" y="494" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-4)">
+  <rect x="211" y="494" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="509.0" class="fld">opcode</text>
+  <rect x="356" y="494" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="509.0" class="fld">delay</text>
+  <rect x="501" y="494" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="509.0" class="fld">sideset</text>
+  <rect x="588" y="494" width="551" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="494" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="487" class="bit" text-anchor="start">31</text>
+<text x="353" y="487" class="bit" text-anchor="end">27</text>
+<text x="359" y="487" class="bit" text-anchor="start">26</text>
+<text x="498" y="487" class="bit" text-anchor="end">22</text>
+<text x="504" y="487" class="bit" text-anchor="start">21</text>
+<text x="585" y="487" class="bit" text-anchor="end">19</text>
+<text x="591" y="487" class="bit" text-anchor="start">18</text>
+<text x="1136" y="487" class="bit" text-anchor="end">0</text>
+<rect x="36" y="545" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="585" class="row-t">WAIT</text>
+<text x="54" y="601" class="row-op">[0x04]</text>
+<clipPath id="clip-row-5"><rect x="211" y="572" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-5)">
+  <rect x="211" y="572" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="587.0" class="fld">opcode</text>
+  <rect x="356" y="572" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="587.0" class="fld">delay</text>
+  <rect x="501" y="572" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="587.0" class="fld">sideset</text>
+  <rect x="588" y="572" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="587.0" class="fld">0</text>
+  <rect x="617" y="572" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="646.0" y="587.0" class="fld">mode</text>
+  <rect x="675" y="572" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="704.0" y="587.0" class="fld">pol</text>
+  <rect x="733" y="572" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="791.0" y="587.0" class="fld">srcA</text>
+  <rect x="849" y="572" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="907.0" y="587.0" class="fld">srcB</text>
+  <rect x="965" y="572" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="979.5" y="587.0" class="fld" font-size="10px">tmo</text>
+  <rect x="994" y="572" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="1008.5" y="587.0" class="fld" font-size="10px">syn</text>
+  <rect x="1023" y="572" width="116" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="572" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="565" class="bit" text-anchor="start">31</text>
+<text x="353" y="565" class="bit" text-anchor="end">27</text>
+<text x="359" y="565" class="bit" text-anchor="start">26</text>
+<text x="498" y="565" class="bit" text-anchor="end">22</text>
+<text x="504" y="565" class="bit" text-anchor="start">21</text>
+<text x="585" y="565" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="565" class="bit" text-anchor="middle">18</text>
+<text x="620" y="565" class="bit" text-anchor="start">17</text>
+<text x="672" y="565" class="bit" text-anchor="end">16</text>
+<text x="678" y="565" class="bit" text-anchor="start">15</text>
+<text x="730" y="565" class="bit" text-anchor="end">14</text>
+<text x="736" y="565" class="bit" text-anchor="start">13</text>
+<text x="846" y="565" class="bit" text-anchor="end">10</text>
+<text x="852" y="565" class="bit" text-anchor="start">9</text>
+<text x="962" y="565" class="bit" text-anchor="end">6</text>
+<text x="979.5" y="565" class="bit" text-anchor="middle">5</text>
+<text x="1008.5" y="565" class="bit" text-anchor="middle">4</text>
+<text x="1026" y="565" class="bit" text-anchor="start">3</text>
+<text x="1136" y="565" class="bit" text-anchor="end">0</text>
+<rect x="36" y="623" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="663" class="row-t">OUT</text>
+<text x="54" y="679" class="row-op">[0x05]</text>
+<clipPath id="clip-row-6"><rect x="211" y="650" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-6)">
+  <rect x="211" y="650" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="665.0" class="fld">opcode</text>
+  <rect x="356" y="650" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="665.0" class="fld">delay</text>
+  <rect x="501" y="650" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="665.0" class="fld">sideset</text>
+  <rect x="588" y="650" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="665.0" class="fld">at</text>
+  <rect x="617" y="650" width="58" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="675" y="650" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="733.0" y="665.0" class="fld">out_dst</text>
+  <rect x="791" y="650" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="849.0" y="665.0" class="fld">cnt4</text>
+  <rect x="907" y="650" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="936.0" y="665.0" class="fld">op</text>
+  <rect x="965" y="650" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="979.5" y="665.0" class="fld" font-size="10px">ser</text>
+  <rect x="994" y="650" width="145" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="650" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="643" class="bit" text-anchor="start">31</text>
+<text x="353" y="643" class="bit" text-anchor="end">27</text>
+<text x="359" y="643" class="bit" text-anchor="start">26</text>
+<text x="498" y="643" class="bit" text-anchor="end">22</text>
+<text x="504" y="643" class="bit" text-anchor="start">21</text>
+<text x="585" y="643" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="643" class="bit" text-anchor="middle">18</text>
+<text x="620" y="643" class="bit" text-anchor="start">17</text>
+<text x="672" y="643" class="bit" text-anchor="end">16</text>
+<text x="678" y="643" class="bit" text-anchor="start">15</text>
+<text x="788" y="643" class="bit" text-anchor="end">12</text>
+<text x="794" y="643" class="bit" text-anchor="start">11</text>
+<text x="904" y="643" class="bit" text-anchor="end">8</text>
+<text x="910" y="643" class="bit" text-anchor="start">7</text>
+<text x="962" y="643" class="bit" text-anchor="end">6</text>
+<text x="979.5" y="643" class="bit" text-anchor="middle">5</text>
+<text x="997" y="643" class="bit" text-anchor="start">4</text>
+<text x="1136" y="643" class="bit" text-anchor="end">0</text>
+<rect x="36" y="701" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="741" class="row-t">IN</text>
+<text x="54" y="757" class="row-op">[0x06]</text>
+<clipPath id="clip-row-7"><rect x="211" y="728" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-7)">
+  <rect x="211" y="728" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="743.0" class="fld">opcode</text>
+  <rect x="356" y="728" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="743.0" class="fld">delay</text>
+  <rect x="501" y="728" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="743.0" class="fld">sideset</text>
+  <rect x="588" y="728" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="743.0" class="fld">at</text>
+  <rect x="617" y="728" width="58" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="675" y="728" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="733.0" y="743.0" class="fld">in_src</text>
+  <rect x="791" y="728" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="849.0" y="743.0" class="fld">cnt4</text>
+  <rect x="907" y="728" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="936.0" y="743.0" class="fld">op</text>
+  <rect x="965" y="728" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="979.5" y="743.0" class="fld" font-size="10px">ser</text>
+  <rect x="994" y="728" width="145" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="728" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="721" class="bit" text-anchor="start">31</text>
+<text x="353" y="721" class="bit" text-anchor="end">27</text>
+<text x="359" y="721" class="bit" text-anchor="start">26</text>
+<text x="498" y="721" class="bit" text-anchor="end">22</text>
+<text x="504" y="721" class="bit" text-anchor="start">21</text>
+<text x="585" y="721" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="721" class="bit" text-anchor="middle">18</text>
+<text x="620" y="721" class="bit" text-anchor="start">17</text>
+<text x="672" y="721" class="bit" text-anchor="end">16</text>
+<text x="678" y="721" class="bit" text-anchor="start">15</text>
+<text x="788" y="721" class="bit" text-anchor="end">12</text>
+<text x="794" y="721" class="bit" text-anchor="start">11</text>
+<text x="904" y="721" class="bit" text-anchor="end">8</text>
+<text x="910" y="721" class="bit" text-anchor="start">7</text>
+<text x="962" y="721" class="bit" text-anchor="end">6</text>
+<text x="979.5" y="721" class="bit" text-anchor="middle">5</text>
+<text x="997" y="721" class="bit" text-anchor="start">4</text>
+<text x="1136" y="721" class="bit" text-anchor="end">0</text>
+<rect x="36" y="779" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="819" class="row-t">SET</text>
+<text x="54" y="835" class="row-op">[0x07]</text>
+<clipPath id="clip-row-8"><rect x="211" y="806" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-8)">
+  <rect x="211" y="806" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="821.0" class="fld">opcode</text>
+  <rect x="356" y="806" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="821.0" class="fld">delay</text>
+  <rect x="501" y="806" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="821.0" class="fld">sideset</text>
+  <rect x="588" y="806" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="821.0" class="fld">at</text>
+  <rect x="617" y="806" width="58" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="675" y="806" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="689.5" y="821.0" class="fld" font-size="10px">dir</text>
+  <rect x="704" y="806" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="718.5" y="821.0" class="fld">hi</text>
+  <rect x="733" y="806" width="174" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="907" y="806" width="232" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="1023.0" y="821.0" class="fld">imm8</text>
+</g>
+<rect x="211" y="806" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="799" class="bit" text-anchor="start">31</text>
+<text x="353" y="799" class="bit" text-anchor="end">27</text>
+<text x="359" y="799" class="bit" text-anchor="start">26</text>
+<text x="498" y="799" class="bit" text-anchor="end">22</text>
+<text x="504" y="799" class="bit" text-anchor="start">21</text>
+<text x="585" y="799" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="799" class="bit" text-anchor="middle">18</text>
+<text x="620" y="799" class="bit" text-anchor="start">17</text>
+<text x="672" y="799" class="bit" text-anchor="end">16</text>
+<text x="689.5" y="799" class="bit" text-anchor="middle">15</text>
+<text x="718.5" y="799" class="bit" text-anchor="middle">14</text>
+<text x="736" y="799" class="bit" text-anchor="start">13</text>
+<text x="904" y="799" class="bit" text-anchor="end">8</text>
+<text x="910" y="799" class="bit" text-anchor="start">7</text>
+<text x="1136" y="799" class="bit" text-anchor="end">0</text>
+<rect x="36" y="857" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="897" class="row-t">MOV</text>
+<text x="54" y="913" class="row-op">[0x08]</text>
+<clipPath id="clip-row-9"><rect x="211" y="884" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-9)">
+  <rect x="211" y="884" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="899.0" class="fld">opcode</text>
+  <rect x="356" y="884" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="899.0" class="fld">delay</text>
+  <rect x="501" y="884" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="899.0" class="fld">sideset</text>
+  <rect x="588" y="884" width="145" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="660.5" y="899.0" class="fld">sfr_dst</text>
+  <rect x="733" y="884" width="145" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="805.5" y="899.0" class="fld">sfr_src</text>
+  <rect x="878" y="884" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="907.0" y="899.0" class="fld">op</text>
+  <rect x="936" y="884" width="203" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="884" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="877" class="bit" text-anchor="start">31</text>
+<text x="353" y="877" class="bit" text-anchor="end">27</text>
+<text x="359" y="877" class="bit" text-anchor="start">26</text>
+<text x="498" y="877" class="bit" text-anchor="end">22</text>
+<text x="504" y="877" class="bit" text-anchor="start">21</text>
+<text x="585" y="877" class="bit" text-anchor="end">19</text>
+<text x="591" y="877" class="bit" text-anchor="start">18</text>
+<text x="730" y="877" class="bit" text-anchor="end">14</text>
+<text x="736" y="877" class="bit" text-anchor="start">13</text>
+<text x="875" y="877" class="bit" text-anchor="end">9</text>
+<text x="881" y="877" class="bit" text-anchor="start">8</text>
+<text x="933" y="877" class="bit" text-anchor="end">7</text>
+<text x="939" y="877" class="bit" text-anchor="start">6</text>
+<text x="1136" y="877" class="bit" text-anchor="end">0</text>
+<rect x="36" y="935" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="975" class="row-t">PUSH</text>
+<text x="54" y="991" class="row-op">[0x09]</text>
+<clipPath id="clip-row-10"><rect x="211" y="962" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-10)">
+  <rect x="211" y="962" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="977.0" class="fld">opcode</text>
+  <rect x="356" y="962" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="977.0" class="fld">delay</text>
+  <rect x="501" y="962" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="977.0" class="fld">sideset</text>
+  <rect x="588" y="962" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="977.0" class="fld" font-size="10px">blk</text>
+  <rect x="617" y="962" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="631.5" y="977.0" class="fld" font-size="10px">cnd</text>
+  <rect x="646" y="962" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="660.5" y="977.0" class="fld" font-size="10px">oth</text>
+  <rect x="675" y="962" width="58" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="704.0" y="977.0" class="fld">dst</text>
+  <rect x="733" y="962" width="406" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="962" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="955" class="bit" text-anchor="start">31</text>
+<text x="353" y="955" class="bit" text-anchor="end">27</text>
+<text x="359" y="955" class="bit" text-anchor="start">26</text>
+<text x="498" y="955" class="bit" text-anchor="end">22</text>
+<text x="504" y="955" class="bit" text-anchor="start">21</text>
+<text x="585" y="955" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="955" class="bit" text-anchor="middle">18</text>
+<text x="631.5" y="955" class="bit" text-anchor="middle">17</text>
+<text x="660.5" y="955" class="bit" text-anchor="middle">16</text>
+<text x="678" y="955" class="bit" text-anchor="start">15</text>
+<text x="730" y="955" class="bit" text-anchor="end">14</text>
+<text x="736" y="955" class="bit" text-anchor="start">13</text>
+<text x="1136" y="955" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1013" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1053" class="row-t">PULL</text>
+<text x="54" y="1069" class="row-op">[0x0A]</text>
+<clipPath id="clip-row-11"><rect x="211" y="1040" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-11)">
+  <rect x="211" y="1040" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1055.0" class="fld">opcode</text>
+  <rect x="356" y="1040" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1055.0" class="fld">delay</text>
+  <rect x="501" y="1040" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1055.0" class="fld">sideset</text>
+  <rect x="588" y="1040" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="1055.0" class="fld" font-size="10px">blk</text>
+  <rect x="617" y="1040" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="631.5" y="1055.0" class="fld" font-size="10px">cnd</text>
+  <rect x="646" y="1040" width="493" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="1040" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1033" class="bit" text-anchor="start">31</text>
+<text x="353" y="1033" class="bit" text-anchor="end">27</text>
+<text x="359" y="1033" class="bit" text-anchor="start">26</text>
+<text x="498" y="1033" class="bit" text-anchor="end">22</text>
+<text x="504" y="1033" class="bit" text-anchor="start">21</text>
+<text x="585" y="1033" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="1033" class="bit" text-anchor="middle">18</text>
+<text x="631.5" y="1033" class="bit" text-anchor="middle">17</text>
+<text x="649" y="1033" class="bit" text-anchor="start">16</text>
+<text x="1136" y="1033" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1091" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1131" class="row-t">LDI</text>
+<text x="54" y="1147" class="row-op">[0x0B]</text>
+<clipPath id="clip-row-12"><rect x="211" y="1118" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-12)">
+  <rect x="211" y="1118" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1133.0" class="fld">opcode</text>
+  <rect x="356" y="1118" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1133.0" class="fld">delay</text>
+  <rect x="501" y="1118" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1133.0" class="fld">sideset</text>
+  <rect x="588" y="1118" width="87" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="631.5" y="1133.0" class="fld">rd</text>
+  <rect x="675" y="1118" width="464" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="907.0" y="1133.0" class="fld">imm16</text>
+</g>
+<rect x="211" y="1118" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1111" class="bit" text-anchor="start">31</text>
+<text x="353" y="1111" class="bit" text-anchor="end">27</text>
+<text x="359" y="1111" class="bit" text-anchor="start">26</text>
+<text x="498" y="1111" class="bit" text-anchor="end">22</text>
+<text x="504" y="1111" class="bit" text-anchor="start">21</text>
+<text x="585" y="1111" class="bit" text-anchor="end">19</text>
+<text x="591" y="1111" class="bit" text-anchor="start">18</text>
+<text x="672" y="1111" class="bit" text-anchor="end">16</text>
+<text x="678" y="1111" class="bit" text-anchor="start">15</text>
+<text x="1136" y="1111" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1169" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1209" class="row-t">ALU</text>
+<text x="54" y="1225" class="row-op">[0x0C]</text>
+<clipPath id="clip-row-13"><rect x="211" y="1196" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-13)">
+  <rect x="211" y="1196" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1211.0" class="fld">opcode</text>
+  <rect x="356" y="1196" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1211.0" class="fld">delay</text>
+  <rect x="501" y="1196" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1211.0" class="fld">sideset</text>
+  <rect x="588" y="1196" width="116" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="646.0" y="1211.0" class="fld">alu_op</text>
+  <rect x="704" y="1196" width="87" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="747.5" y="1211.0" class="fld">rd</text>
+  <rect x="791" y="1196" width="87" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="834.5" y="1211.0" class="fld">rs</text>
+  <rect x="878" y="1196" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="892.5" y="1211.0" class="fld">I</text>
+  <rect x="907" y="1196" width="232" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="1023.0" y="1211.0" class="fld">imm8  /  [2:0] rt</text>
+</g>
+<rect x="211" y="1196" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1189" class="bit" text-anchor="start">31</text>
+<text x="353" y="1189" class="bit" text-anchor="end">27</text>
+<text x="359" y="1189" class="bit" text-anchor="start">26</text>
+<text x="498" y="1189" class="bit" text-anchor="end">22</text>
+<text x="504" y="1189" class="bit" text-anchor="start">21</text>
+<text x="585" y="1189" class="bit" text-anchor="end">19</text>
+<text x="591" y="1189" class="bit" text-anchor="start">18</text>
+<text x="701" y="1189" class="bit" text-anchor="end">15</text>
+<text x="707" y="1189" class="bit" text-anchor="start">14</text>
+<text x="788" y="1189" class="bit" text-anchor="end">12</text>
+<text x="794" y="1189" class="bit" text-anchor="start">11</text>
+<text x="875" y="1189" class="bit" text-anchor="end">9</text>
+<text x="892.5" y="1189" class="bit" text-anchor="middle">8</text>
+<text x="910" y="1189" class="bit" text-anchor="start">7</text>
+<text x="1136" y="1189" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1247" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1287" class="row-t">BIT</text>
+<text x="54" y="1303" class="row-op">[0x0D]</text>
+<clipPath id="clip-row-14"><rect x="211" y="1274" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-14)">
+  <rect x="211" y="1274" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1289.0" class="fld">opcode</text>
+  <rect x="356" y="1274" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1289.0" class="fld">delay</text>
+  <rect x="501" y="1274" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1289.0" class="fld">sideset</text>
+  <rect x="588" y="1274" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="617.0" y="1289.0" class="fld">fn</text>
+  <rect x="646" y="1274" width="87" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="689.5" y="1289.0" class="fld">rd</text>
+  <rect x="733" y="1274" width="87" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="776.5" y="1289.0" class="fld">rs</text>
+  <rect x="820" y="1274" width="203" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="1023" y="1274" width="116" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="1081.0" y="1289.0" class="fld">bit_idx</text>
+</g>
+<rect x="211" y="1274" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1267" class="bit" text-anchor="start">31</text>
+<text x="353" y="1267" class="bit" text-anchor="end">27</text>
+<text x="359" y="1267" class="bit" text-anchor="start">26</text>
+<text x="498" y="1267" class="bit" text-anchor="end">22</text>
+<text x="504" y="1267" class="bit" text-anchor="start">21</text>
+<text x="585" y="1267" class="bit" text-anchor="end">19</text>
+<text x="591" y="1267" class="bit" text-anchor="start">18</text>
+<text x="643" y="1267" class="bit" text-anchor="end">17</text>
+<text x="649" y="1267" class="bit" text-anchor="start">16</text>
+<text x="730" y="1267" class="bit" text-anchor="end">14</text>
+<text x="736" y="1267" class="bit" text-anchor="start">13</text>
+<text x="817" y="1267" class="bit" text-anchor="end">11</text>
+<text x="823" y="1267" class="bit" text-anchor="start">10</text>
+<text x="1020" y="1267" class="bit" text-anchor="end">4</text>
+<text x="1026" y="1267" class="bit" text-anchor="start">3</text>
+<text x="1136" y="1267" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1325" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1365" class="row-t">LINK</text>
+<text x="54" y="1381" class="row-op">[0x0E]</text>
+<clipPath id="clip-row-15"><rect x="211" y="1352" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-15)">
+  <rect x="211" y="1352" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1367.0" class="fld">opcode</text>
+  <rect x="356" y="1352" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1367.0" class="fld">delay</text>
+  <rect x="501" y="1352" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1367.0" class="fld">sideset</text>
+  <rect x="588" y="1352" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="1367.0" class="fld">0</text>
+  <rect x="617" y="1352" width="87" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="660.5" y="1367.0" class="fld">link_op</text>
+  <rect x="704" y="1352" width="87" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="747.5" y="1367.0" class="fld">reg</text>
+  <rect x="791" y="1352" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="849.0" y="1367.0" class="fld">cnt4</text>
+  <rect x="907" y="1352" width="232" height="30" fill="#CE8C46" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="1023.0" y="1367.0" class="fld">imm8</text>
+</g>
+<rect x="211" y="1352" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1345" class="bit" text-anchor="start">31</text>
+<text x="353" y="1345" class="bit" text-anchor="end">27</text>
+<text x="359" y="1345" class="bit" text-anchor="start">26</text>
+<text x="498" y="1345" class="bit" text-anchor="end">22</text>
+<text x="504" y="1345" class="bit" text-anchor="start">21</text>
+<text x="585" y="1345" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="1345" class="bit" text-anchor="middle">18</text>
+<text x="620" y="1345" class="bit" text-anchor="start">17</text>
+<text x="701" y="1345" class="bit" text-anchor="end">15</text>
+<text x="707" y="1345" class="bit" text-anchor="start">14</text>
+<text x="788" y="1345" class="bit" text-anchor="end">12</text>
+<text x="794" y="1345" class="bit" text-anchor="start">11</text>
+<text x="904" y="1345" class="bit" text-anchor="end">8</text>
+<text x="910" y="1345" class="bit" text-anchor="start">7</text>
+<text x="1136" y="1345" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1403" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1443" class="row-t">XCHG</text>
+<text x="54" y="1459" class="row-op">[0x0F]</text>
+<clipPath id="clip-row-16"><rect x="211" y="1430" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-16)">
+  <rect x="211" y="1430" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1445.0" class="fld">opcode</text>
+  <rect x="356" y="1430" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1445.0" class="fld">delay</text>
+  <rect x="501" y="1430" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1445.0" class="fld">sideset</text>
+  <rect x="588" y="1430" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="1445.0" class="fld">at</text>
+  <rect x="617" y="1430" width="174" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+  <rect x="791" y="1430" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="849.0" y="1445.0" class="fld">cnt4</text>
+  <rect x="907" y="1430" width="58" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="936.0" y="1445.0" class="fld">op</text>
+  <rect x="965" y="1430" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="979.5" y="1445.0" class="fld" font-size="10px">ser</text>
+  <rect x="994" y="1430" width="145" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="1430" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1423" class="bit" text-anchor="start">31</text>
+<text x="353" y="1423" class="bit" text-anchor="end">27</text>
+<text x="359" y="1423" class="bit" text-anchor="start">26</text>
+<text x="498" y="1423" class="bit" text-anchor="end">22</text>
+<text x="504" y="1423" class="bit" text-anchor="start">21</text>
+<text x="585" y="1423" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="1423" class="bit" text-anchor="middle">18</text>
+<text x="620" y="1423" class="bit" text-anchor="start">17</text>
+<text x="788" y="1423" class="bit" text-anchor="end">12</text>
+<text x="794" y="1423" class="bit" text-anchor="start">11</text>
+<text x="904" y="1423" class="bit" text-anchor="end">8</text>
+<text x="910" y="1423" class="bit" text-anchor="start">7</text>
+<text x="962" y="1423" class="bit" text-anchor="end">6</text>
+<text x="979.5" y="1423" class="bit" text-anchor="middle">5</text>
+<text x="997" y="1423" class="bit" text-anchor="start">4</text>
+<text x="1136" y="1423" class="bit" text-anchor="end">0</text>
+<rect x="36" y="1481" width="1139" height="68" rx="8" fill="#FAF6F0" stroke="#DDD0BE" stroke-width="1"/>
+<text x="54" y="1521" class="row-t">LOOP</text>
+<text x="54" y="1537" class="row-op">[0x10]</text>
+<clipPath id="clip-row-17"><rect x="211" y="1508" width="928" height="30" rx="6"/></clipPath>
+<g clip-path="url(#clip-row-17)">
+  <rect x="211" y="1508" width="145" height="30" fill="#26140C" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="283.5" y="1523.0" class="fld">opcode</text>
+  <rect x="356" y="1508" width="145" height="30" fill="#472818" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="428.5" y="1523.0" class="fld">delay</text>
+  <rect x="501" y="1508" width="87" height="30" fill="#693E26" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="544.5" y="1523.0" class="fld">sideset</text>
+  <rect x="588" y="1508" width="29" height="30" fill="#8E4B28" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="602.5" y="1523.0" class="fld">X</text>
+  <rect x="617" y="1508" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="675.0" y="1523.0" class="fld">cnt4</text>
+  <rect x="733" y="1508" width="116" height="30" fill="#B36B35" stroke="#FAF6F0" stroke-width="1.2"/>
+  <text x="791.0" y="1523.0" class="fld">len4</text>
+  <rect x="849" y="1508" width="290" height="30" fill="url(#hatch)" stroke="#FAF6F0" stroke-width="1.2"/>
+</g>
+<rect x="211" y="1508" width="928" height="30" rx="6" fill="none" stroke="#23150D" stroke-opacity="0.25" stroke-width="1"/>
+<text x="214" y="1501" class="bit" text-anchor="start">31</text>
+<text x="353" y="1501" class="bit" text-anchor="end">27</text>
+<text x="359" y="1501" class="bit" text-anchor="start">26</text>
+<text x="498" y="1501" class="bit" text-anchor="end">22</text>
+<text x="504" y="1501" class="bit" text-anchor="start">21</text>
+<text x="585" y="1501" class="bit" text-anchor="end">19</text>
+<text x="602.5" y="1501" class="bit" text-anchor="middle">18</text>
+<text x="620" y="1501" class="bit" text-anchor="start">17</text>
+<text x="730" y="1501" class="bit" text-anchor="end">14</text>
+<text x="736" y="1501" class="bit" text-anchor="start">13</text>
+<text x="846" y="1501" class="bit" text-anchor="end">10</text>
+<text x="852" y="1501" class="bit" text-anchor="start">9</text>
+<text x="1136" y="1501" class="bit" text-anchor="end">0</text>
+<text x="605.5" y="1579" class="sub" font-size="11px">Generated from Chronio_isa Hardcaml decoder  •  cnt4 / loop_cnt / loop_len encode 1..16 (0 = 16)</text>
+</svg>

@@ -15,12 +15,12 @@ def _clear_inputs(dut) -> None:
     dut.feed_en.value = 0
     dut.feed_data.value = 0
     dut.feed_cnt.value = 0
-    dut.crcl_we.value = 0
-    dut.crch_we.value = 0
-    dut.polyl_we.value = 0
-    dut.polyh_we.value = 0
-    dut.crcchkl_we.value = 0
-    dut.crcchkh_we.value = 0
+    dut.crc_lo_we.value = 0
+    dut.crc_hi_we.value = 0
+    dut.poly_lo_we.value = 0
+    dut.poly_hi_we.value = 0
+    dut.exp_lo_we.value = 0
+    dut.exp_hi_we.value = 0
     dut.sfr_din.value = 0
     dut.rst_en.value = 0
     dut.rst_zero.value = 0
@@ -28,7 +28,7 @@ def _clear_inputs(dut) -> None:
 
 
 def _crc_val(dut) -> int:
-    return ((int(dut.crch.value) & 0xFFFF) << 16) | (int(dut.crcl.value) & 0xFFFF)
+    return ((int(dut.crc_hi.value) & 0xFFFF) << 16) | (int(dut.crc_lo.value) & 0xFFFF)
 
 
 async def _write_sfr(dut, we_name: str, val: int) -> None:
@@ -87,10 +87,10 @@ async def crc_tb(dut):
     rng = random.Random(0xC0CC1632)
     polys = [0x00008408, 0x0000A001, 0xEDB88320, 0x82F63B78]
     for poly in polys:
-        await _write_sfr(dut, "polyl_we", poly & 0xFFFF)
-        await _write_sfr(dut, "polyh_we", poly >> 16)
-        assert int(dut.polyl.value) == (poly & 0xFFFF)
-        assert int(dut.polyh.value) == (poly >> 16)
+        await _write_sfr(dut, "poly_lo_we", poly & 0xFFFF)
+        await _write_sfr(dut, "poly_hi_we", poly >> 16)
+        assert int(dut.poly_lo.value) == (poly & 0xFFFF)
+        assert int(dut.poly_hi.value) == (poly >> 16)
 
         is_32 = (poly >> 16) != 0
         await _reset_crc(dut, zero=False, crc32=is_32)
@@ -111,28 +111,28 @@ async def crc_tb(dut):
 
     # 3. Direct CRCL/CRCH write + 16-bit chk_en (pass & fail)
     dut.crc32.value = 0
-    await _write_sfr(dut, "polyl_we", 0x8408)
-    await _write_sfr(dut, "polyh_we", 0x0000)
+    await _write_sfr(dut, "poly_lo_we", 0x8408)
+    await _write_sfr(dut, "poly_hi_we", 0x0000)
     await _reset_crc(dut, zero=False, crc32=False)
     ref16 = 0x0000FFFF
     await _feed_barrel_slot(dut, 0x1234, 16)
     for k in range(16):
         ref16 = crc32_step(ref16, (0x1234 >> k) & 1, 0x8408)
-    await _write_sfr(dut, "crcchkl_we", ref16 & 0xFFFF)
-    await _write_sfr(dut, "crcchkh_we", 0xBEEF)  # upper half ignored when crc32=0
+    await _write_sfr(dut, "exp_lo_we", ref16 & 0xFFFF)
+    await _write_sfr(dut, "exp_hi_we", 0xBEEF)  # upper half ignored when crc32=0
     dut.chk_en.value = 1
     await RisingEdge(dut.clk)
     dut.chk_en.value = 0
     await Timer(1, unit="ns")
-    assert int(dut.chk_result.value) == 1
+    assert int(dut.crc_match.value) == 1
     assert int(dut.crc_ok.value) == 1
 
-    await _write_sfr(dut, "crcchkl_we", (ref16 ^ 1) & 0xFFFF)
+    await _write_sfr(dut, "exp_lo_we", (ref16 ^ 1) & 0xFFFF)
     dut.chk_en.value = 1
     await RisingEdge(dut.clk)
     dut.chk_en.value = 0
     await Timer(1, unit="ns")
-    assert int(dut.chk_result.value) == 0
+    assert int(dut.crc_match.value) == 0
     assert int(dut.crc_ok.value) == 0
 
     # 4. 32-bit IEEE 802.3 FCS residue check via firmware-loaded CRCCHKH:CRCCHKL
@@ -145,10 +145,10 @@ async def crc_tb(dut):
     fcs = c32 ^ MASK32
     stream = words + [fcs & 0xFFFF, fcs >> 16]
 
-    await _write_sfr(dut, "polyl_we", poly32 & 0xFFFF)
-    await _write_sfr(dut, "polyh_we", poly32 >> 16)
-    await _write_sfr(dut, "crcchkl_we", 0x20E3)
-    await _write_sfr(dut, "crcchkh_we", 0xDEBB)
+    await _write_sfr(dut, "poly_lo_we", poly32 & 0xFFFF)
+    await _write_sfr(dut, "poly_hi_we", poly32 >> 16)
+    await _write_sfr(dut, "exp_lo_we", 0x20E3)
+    await _write_sfr(dut, "exp_hi_we", 0xDEBB)
     await _reset_crc(dut, zero=False, crc32=True)
     for w in stream:
         await _feed_barrel_slot(dut, w, 16)
@@ -158,5 +158,5 @@ async def crc_tb(dut):
     await RisingEdge(dut.clk)
     dut.chk_en.value = 0
     await Timer(1, unit="ns")
-    assert int(dut.chk_result.value) == 1
+    assert int(dut.crc_match.value) == 1
     assert int(dut.crc_ok.value) == 1

@@ -7,16 +7,20 @@ module I = struct
   type 'a t = {
     clk       : 'a;
     rst       : 'a;
+
     feed_en   : 'a;
     feed_data : 'a [@bits 16];
     feed_cnt  : 'a [@bits 5];
 
     crc_lo_we  : 'a;
     crc_hi_we  : 'a;
+
     poly_lo_we : 'a;
     poly_hi_we : 'a;
+
     exp_lo_we  : 'a;
     exp_hi_we  : 'a;
+    
     sfr_din    : 'a [@bits 16];
 
     rst_en   : 'a;
@@ -30,10 +34,13 @@ module O = struct
   type 'a t = {
     crc_lo    : 'a [@bits 16];
     crc_hi    : 'a [@bits 16];
+
     poly_lo   : 'a [@bits 16];
     poly_hi   : 'a [@bits 16];
+
     exp_lo    : 'a [@bits 16];
     exp_hi    : 'a [@bits 16];
+
     crc_ok    : 'a;
     crc_match : 'a;
   } [@@deriving hardcaml]

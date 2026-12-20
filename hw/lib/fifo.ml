@@ -7,9 +7,9 @@ module I = struct
   type 'a t = {
     clk     : 'a;
     rst     : 'a;
+    pop     : 'a;
     push    : 'a;
     wr_data : 'a [@bits 16];
-    pop     : 'a;
   } [@@deriving hardcaml]
 end
 

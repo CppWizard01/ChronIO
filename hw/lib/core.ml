@@ -306,20 +306,20 @@ let create (i : _ I.t) : _ O.t =
         { Shift.I.
           clk           = i.clk;
           rst           = i.rst;
-          msb_first     = osr_msb_first_w.(l);
-          isr_msb_first = isr_msb_first_w.(l);
-          osr_load       = osr_load_w.(l);
-          osr_shift      = osr_shift_w.(l);
-          osr_load_data  = osr_load_data_w.(l);
-          osr_apull      = osr_apull_w.(l);
-          osr_apull_data = tx_fifos.(l).rd_data;
-          isr_load      = isr_load_w.(l);
-          isr_clear     = isr_clear_w.(l);
-          isr_shift     = isr_shift_w.(l);
-          isr_load_data = isr_load_data_w.(l);
-          isr_in_data   = isr_in_data_w.(l);
-          osr_cnt5       = osr_cnt_w.(l);
-          isr_cnt5       = isr_cnt_w.(l);
+          osr_msb_first     = osr_msb_first_w.(l);
+          isr_msb_first     = isr_msb_first_w.(l);
+          osr_load          = osr_load_w.(l);
+          osr_shift         = osr_shift_w.(l);
+          osr_load_data     = osr_load_data_w.(l);
+          osr_autopull      = osr_apull_w.(l);
+          osr_autopull_data = tx_fifos.(l).rd_data;
+          isr_load          = isr_load_w.(l);
+          isr_clear         = isr_clear_w.(l);
+          isr_shift         = isr_shift_w.(l);
+          isr_load_data     = isr_load_data_w.(l);
+          isr_in_data       = isr_in_data_w.(l);
+          osr_cnt           = osr_cnt_w.(l);
+          isr_cnt           = isr_cnt_w.(l);
         })
   in
 
@@ -352,16 +352,16 @@ let create (i : _ I.t) : _ O.t =
         { Wait.I.
           clk       = i.clk;
           rst       = i.rst;
-          slot_en   = ex_lane_oh l;
-          arm       = wait_arm_w.(l);
-          mode      = wait_mode_w;
-          pol       = wait_pol_w;
-          src_a     = wait_src_a_w;
-          src_b     = wait_src_b_w;
-          tmo_en    = wait_tmo_en_w;
-          sync_tcmp = wait_sync_tcmp_w;
-          tmo_we    = wait_tmo_we_w.(l);
-          tmo_din   = wait_tmo_din_w;
+          slot_en       = ex_lane_oh l;
+          wait_start    = wait_arm_w.(l);
+          mode          = wait_mode_w;
+          pol           = wait_pol_w;
+          src_a         = wait_src_a_w;
+          src_b         = wait_src_b_w;
+          tmo_en        = wait_tmo_en_w;
+          resync_tcmp   = wait_sync_tcmp_w;
+          tmo_limit_we  = wait_tmo_we_w.(l);
+          tmo_limit_din = wait_tmo_din_w;
           in_base   = select pincfg0.(l).value 7 4;
           serdiv    = wait_serdiv_w.(l);
           pins_in   = i.pins_in;
@@ -384,12 +384,12 @@ let create (i : _ I.t) : _ O.t =
           feed_en   = crc_feed_en_w.(l);
           feed_data = crc_feed_data_w.(l);
           feed_cnt  = crc_feed_cnt_w.(l);
-          crcl_we   = crc_crcl_we_w.(l);
-          crch_we   = crc_crch_we_w.(l);
-          polyl_we   = crc_polyl_we_w.(l);
-          polyh_we   = crc_polyh_we_w.(l);
-          crcchkl_we = crc_crcchkl_we_w.(l);
-          crcchkh_we = crc_crcchkh_we_w.(l);
+          crc_lo_we  = crc_crcl_we_w.(l);
+          crc_hi_we  = crc_crch_we_w.(l);
+          poly_lo_we = crc_polyl_we_w.(l);
+          poly_hi_we = crc_polyh_we_w.(l);
+          exp_lo_we  = crc_crcchkl_we_w.(l);
+          exp_hi_we  = crc_crcchkh_we_w.(l);
           sfr_din    = sfr_din_w;
           rst_en     = crc_rst_en_w.(l);
           rst_zero   = crc_rst_zero_w.(l);
@@ -410,7 +410,7 @@ let create (i : _ I.t) : _ O.t =
           lut_we        = codec_lut_we_w.(l);
           lut_idx       = codec_lut_idx_w;
           lut_data      = codec_lut_data_w;
-          sfr_din       = sfr_din_w;
+          reg_din       = sfr_din_w;
           start         = ser_start_w.(l);
           start_tx      = ser_start_tx_w.(l);
           start_rx      = ser_start_rx_w.(l);
@@ -424,7 +424,7 @@ let create (i : _ I.t) : _ O.t =
           osr_bit       = ser_osr_bit_w.(l);
           osr_empty     = shifters.(l).osr_empty;
           tx_empty      = tx_fifos.(l).empty;
-          isr_next_full = shifters.(l).isr_next_full;
+          isr_will_fill = shifters.(l).isr_next_full;
           rx_full       = rx_fifos.(l).full;
         })
   in
@@ -435,14 +435,14 @@ let create (i : _ I.t) : _ O.t =
 
   Array.iteri (Array.init 4 ~f:Fn.id) ~f:(fun l _ ->
     let link_msb = if l < 2 then codecs.(l).msb_first else gnd in
-    wait_active_w.(l)   <== waits.(l).active;
+    wait_active_w.(l)   <== waits.(l).waiting;
     wait_serdiv_w.(l)   <== (if l < 2 then codecs.(l).serdiv else zero 16);
     wait_ser_busy_w.(l) <== lane_ser_busy l;
     osr_msb_first_w.(l) <== link_msb;
     isr_msb_first_w.(l) <== (link_msb |: waits.(l).sync8_shift));
 
   Array.iteri (Array.init 2 ~f:Fn.id) ~f:(fun l _ ->
-    let ser_osr_src = mux2 codecs.(l).tx_apull_sel tx_fifos.(l).rd_data shifters.(l).osr in
+    let ser_osr_src = mux2 codecs.(l).tx_auto_pull tx_fifos.(l).rd_data shifters.(l).osr in
     crc_crc32_w.(l)   <== codecs.(l).crc32;
     ser_osr_bit_w.(l) <== mux2 codecs.(l).msb_first (bit ser_osr_src 15) (bit ser_osr_src 0));
 
@@ -558,17 +558,17 @@ let create (i : _ I.t) : _ O.t =
           zero 16;
           tports.(l).tcmp;
           tports.(l).tstamp;
-          waits.(l).tmo;
+          waits.(l).tmo_limit;
         ]
     in
     let grp2 =
       if l < 2 then
         mux sfr_lo
           [ tx_fifos.(l).rd_data;
-            crcs.(l).crcl;
-            crcs.(l).crch;
-            crcs.(l).polyl;
-            crcs.(l).polyh;
+            crcs.(l).crc_lo;
+            crcs.(l).crc_hi;
+            crcs.(l).poly_lo;
+            crcs.(l).poly_hi;
             codecs.(l).serdiv;
             codecs.(l).sercfg;
             codecs.(l).lccfg;
@@ -581,11 +581,11 @@ let create (i : _ I.t) : _ O.t =
         [ lane_status;
           zero 16;
           tports.(l).tper;
-          (if l < 2 then crcs.(l).crcchkl else zero 16);
+          (if l < 2 then crcs.(l).exp_lo else zero 16);
           zero 16;
           pincfg0.(l).value;
           pincfg1.(l).value;
-          (if l < 2 then crcs.(l).crcchkh else zero 16);
+          (if l < 2 then crcs.(l).exp_hi else zero 16);
         ]
     in
     mux2 (bit sfr_hi 1) (mux2 (bit sfr_hi 0) grp3 grp2) grp1
@@ -737,7 +737,7 @@ let create (i : _ I.t) : _ O.t =
       let at_due     = tports.(l).at_due in
       let at_rpl     = at_replay.(l).value in
       let ser_busy   = lane_ser_busy l in
-      let wait_park  = waits.(l).arm_park in
+      let wait_park  = waits.(l).enter_wait in
       let pull_skip  = ex_fifo_cond.value &: ~:osr_empty in
       let push_skip  = ex_fifo_cond.value &: ~:isr_full in
       let push_target_full = mux2 ex_push_other.value peer_blocked rx_full in
@@ -828,7 +828,7 @@ let create (i : _ I.t) : _ O.t =
   let bit_gpr_we  = ex_is_bit.value &: (ex_bit_fn.value <>:. 3) in
   let jmp_decr_we = ex_is_jmp.value &: (ex_decr_x.value |: ex_decr_y.value) in
   let ex_crc_chk  = ex_is_link.value &: (ex_subop.value ==:. 4) in
-  let ex_crc_res  = mux2 (bit ex_lane 0) crcs.(1).chk_result crcs.(0).chk_result in
+  let ex_crc_res  = mux2 (bit ex_lane 0) crcs.(1).crc_match crcs.(0).crc_match in
 
   wb_en_w <== (ex_issue &: (ex_is_ldi.value |: (ex_is_alu.value &: alu.we) |: bit_gpr_we |: mov_gpr_we |: jmp_decr_we));
   wb_addr_w <==
@@ -930,8 +930,8 @@ let create (i : _ I.t) : _ O.t =
     let wake_osr_shift = wake &: (park_is_xchg.(l).value |: (park_in_src.(l).value ==:. 3)) in
 
     ctx_commit_w.(l)   <== lane_commit;
-    ctx_t_we_w.(l)     <== waits.(l).t_we;
-    ctx_t_in_w.(l)     <== waits.(l).t_val;
+    ctx_t_we_w.(l)     <== waits.(l).tmo_flag_we;
+    ctx_t_in_w.(l)     <== waits.(l).tmo_flag_val;
     ctx_late_set_w.(l) <== (tports.(l).at_fire &: tports.(l).at_late);
 
     let host_to_tx = i.host_tx_we &: is_host_lane in
@@ -963,8 +963,8 @@ let create (i : _ I.t) : _ O.t =
     tport_tcmp_we_w.(l)   <== mov_wr 13;
     tport_tper_we_w.(l)   <== mov_wr 26;
     tport_sync_en_w.(l)   <== (lane_issue &: ex_is_sync);
-    tport_sync_tcmp_w.(l) <== waits.(l).sync_tcmp_en;
-    tport_tstamp_we_w.(l) <== waits.(l).tstamp_we;
+    tport_sync_tcmp_w.(l) <== waits.(l).resync_tcmp_en;
+    tport_tstamp_we_w.(l) <== waits.(l).timestamp_we;
 
     wait_arm_w.(l)    <== (is_ex_lane &: ex_valid.value &: ex_is_wait.value &: ~:(at_replay.(l).value));
     wait_tmo_we_w.(l) <== mov_wr 15;
@@ -1129,7 +1129,7 @@ let create (i : _ I.t) : _ O.t =
         when_ (mov_wr 29) [ pincfg0.(l) <-- mov_result ];
         when_ (mov_wr 30) [ pincfg1.(l) <-- mov_result ];
 
-        when_ (lane_parks |: (is_ex_lane &: waits.(l).arm_park)) [
+        when_ (lane_parks |: (is_ex_lane &: waits.(l).enter_wait)) [
           park_delay.(l)   <-- ex_delay.value;
           park_sideset.(l) <-- ex_sideset.value;
         ];
@@ -1145,7 +1145,7 @@ let create (i : _ I.t) : _ O.t =
         if_ tports.(l).at_wake [
           at_parked.(l) <-- gnd;
           at_replay.(l) <-- vdd;
-        ] @@ elif waits.(l).wake [
+        ] @@ elif waits.(l).wait_done [
           at_replay.(l) <-- vdd;
         ] @@ elif lane_commit [
           at_replay.(l) <-- gnd;

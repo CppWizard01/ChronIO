@@ -54,7 +54,7 @@ module O = struct
     late    : 'a;
   } [@@deriving hardcaml]
 end
-
+ 
 let create (i : _ I.t) : _ O.t =
   let spec        = Reg_spec.create ~clock:i.clk ~clear:i.rst () in
   let spec_no_rst = Reg_spec.create ~clock:i.clk () in
