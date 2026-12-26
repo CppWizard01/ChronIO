@@ -1,0 +1,16 @@
+// CRV Profile 3: Intentional .at deadline miss (expects sticky STATUS[LATE] == 1)
+.const TPER 2
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    .set TPER = TPER
+    sync 16
+    set.at pins, {TX=1} [12]
+    set.at pins, {TX=0} [12]
+    set.at pins, {TX=1}
+    in.at null, 1
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

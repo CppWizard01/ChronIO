@@ -1,0 +1,65 @@
+{
+  "extensionVersion": "1.6.1",
+  "fileName": "c:\\Users\\sdhai\\Desktop\\ChronIO\\verification\\directed\\waves\\usb_fs_12mbps.vcd",
+  "markerTime": 183073610,
+  "altMarkerTime": null,
+  "displayTimeUnit": "µs",
+  "selectedSignal": {
+    "name": "tt_um_chronio.uo_out",
+    "msb": 7,
+    "lsb": 0
+  },
+  "zoomRatio": 0.00012783789089168486,
+  "scrollLeft": 236079446,
+  "defaultPixelTime": 1000000,
+  "displayedSignals": [
+    {
+      "dataType": "custom-variable",
+      "source": [
+        {
+          "name": "uo_out",
+          "scopePath": [
+            "tt_um_chronio"
+          ],
+          "netlistId": 13,
+          "signalId": 14,
+          "signalWidth": 8,
+          "msb": 2,
+          "lsb": 2
+        }
+      ],
+      "numberFormat": "binary",
+      "colorIndex": 0,
+      "rowHeight": 1,
+      "verticalScale": 1,
+      "nameType": "custom",
+      "customName": "D+",
+      "renderType": "binary",
+      "valueLinkEnable": false
+    },
+    {
+      "dataType": "custom-variable",
+      "source": [
+        {
+          "name": "uo_out",
+          "scopePath": [
+            "tt_um_chronio"
+          ],
+          "netlistId": 13,
+          "signalId": 14,
+          "signalWidth": 8,
+          "msb": 3,
+          "lsb": 3
+        }
+      ],
+      "numberFormat": "binary",
+      "colorIndex": 0,
+      "rowHeight": 1,
+      "verticalScale": 1,
+      "nameType": "custom",
+      "customName": "D-",
+      "renderType": "binary",
+      "valueLinkEnable": false
+    }
+  ]
+}

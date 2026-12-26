@@ -1,0 +1,22 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 4
+cover: mode cover
+cover: depth 10
+
+[engines]
+prove: abc pdr
+cover: smtbmc bitwuzla
+
+[script]
+read -formal chronio_shift.v
+read -formal shift_formal.sv
+prep -top shift_formal
+
+[files]
+../../../build/formal/chronio_shift.v
+shift_formal.sv

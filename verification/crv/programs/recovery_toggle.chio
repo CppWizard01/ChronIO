@@ -1,0 +1,30 @@
+// CRV Profile 6: 4-lane toggle load active while CS_n abort and ena=0 reset trigger
+.pin V0 = uo[2], V1 = uo[3], V2 = uo[4], V3 = uo[5]
+
+.lane 0
+    .pincfg set=V0
+tog:
+    set pins, {V0=1}
+    set pins, {V0=0}
+    jmp tog
+
+.lane 1
+    .pincfg set=V1
+tog:
+    set pins, {V1=1}
+    set pins, {V1=0}
+    jmp tog
+
+.lane 2
+    .pincfg set=V2
+tog:
+    set pins, {V2=1}
+    set pins, {V2=0}
+    jmp tog
+
+.lane 3
+    .pincfg set=V3
+tog:
+    set pins, {V3=1}
+    set pins, {V3=0}
+    jmp tog

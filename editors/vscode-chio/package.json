@@ -1,0 +1,35 @@
+{
+  "name": "chio-lang",
+  "displayName": "ChronIO (.chio) Assembly",
+  "description": "Syntax highlighting and language configuration for ChronIO .chio assembly files.",
+  "publisher": "chronio",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "chio",
+        "aliases": [
+          "ChronIO",
+          "chio"
+        ],
+        "extensions": [
+          ".chio"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "chio",
+        "scopeName": "source.chio",
+        "path": "./syntaxes/chio.tmLanguage.json"
+      }
+    ]
+  }
+}

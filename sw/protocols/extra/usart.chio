@@ -1,0 +1,35 @@
+// USART (Synchronous UART) — L0 TX + XCK clock, L1 RX sampled on rising XCK
+.pin TX = uo[2], XCK = uo[3], RX = ui[3], RX_CLK = ui[4]
+
+.lane 0 // TX: idle TX=1, XCK=0; data driven on XCK=0, sampled on rising XCK=1
+    .pincfg out=TX set=TX,XCK side=XCK side_opt
+    set pins, {XCK=0, TX=1}
+loop:
+    pull                                // wait for byte from host TX FIFO
+    set pins, {XCK=0, TX=0} [2]         // start bit LOW
+    nop side(XCK=1) [2]
+    nop side(XCK=0) [2]
+    repeat 8 {
+        out pins, 1 side(XCK=0) [2]     // drive 8 data bits LSB-first
+        nop         side(XCK=1) [2]
+    }
+    set pins, {XCK=0, TX=1} [2]         // stop bit HIGH
+    nop side(XCK=1) [2]
+    nop side(XCK=0) [2]
+    jmp loop
+
+.lane 1 // RX: synchronize on start bit LOW at rising XCK, sample 8 bits LSB-first
+    .pincfg in=RX
+wait_start:
+    wait rise pin(RX_CLK)
+    jmp pin(RX), wait_start             // ignore idle HIGH
+    repeat 8 {
+        wait rise pin(RX_CLK)
+        in pins, 1                      // sample bit into ISR[15:8]
+    }
+    wait rise pin(RX_CLK)               // consume stop bit before push overhead
+    mov R2, ISR
+    shr R2, R2, 8                       // right-align byte to ISR[7:0]
+    mov ISR, R2
+    push
+    jmp wait_start

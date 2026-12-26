@@ -1,0 +1,132 @@
+{
+  "alu_ops": {
+    "ADC": 28,
+    "ADD": 360,
+    "AND": 43,
+    "ASR": 39,
+    "BREV8": 34,
+    "CMP": 85,
+    "OR": 31,
+    "PAR": 40,
+    "ROL": 82,
+    "ROR": 47,
+    "SBC": 35,
+    "SHL": 30,
+    "SHR": 39,
+    "SUB": 39,
+    "TST": 50,
+    "XOR": 306
+  },
+  "bit_ops": {
+    "BCLR": 15,
+    "BSET": 15,
+    "BTGL": 17,
+    "BTST": 15
+  },
+  "conds": {
+    "ALWAYS": 169,
+    "C": 26,
+    "CRCOK": 8,
+    "EVT": 15,
+    "NC": 15,
+    "NPIN": 15,
+    "NZ": 15,
+    "OSRE": 15,
+    "PIN": 14,
+    "RXF": 15,
+    "SERBUSY": 15,
+    "T": 15,
+    "TXE": 15,
+    "X_DEC": 75,
+    "Y_DEC": 15,
+    "Z": 15
+  },
+  "corners": {
+    "at_io": 47,
+    "autopull": 10,
+    "autopush": 10,
+    "call_depth_4": 8,
+    "cs_abort": 15,
+    "ena_reset": 15,
+    "in_inv": 6,
+    "late_0": 10,
+    "late_1": 2,
+    "loop_fixed": 27,
+    "loop_x": 30,
+    "nonlink_nop": 2,
+    "out_inv": 6,
+    "push_other": 67,
+    "ser_io": 31,
+    "shift_cnt_1": 20,
+    "shift_cnt_16": 48,
+    "time_wrap": 1,
+    "tmo_0": 2,
+    "tmo_1": 1
+  },
+  "crosses": {
+    "nonlink_x_ser_nop": 2,
+    "push_other_x_host_spi": 15,
+    "stream_x_crc_auto_x_can5": 2,
+    "stream_x_crc_auto_x_manchester": 3,
+    "stream_x_crc_auto_x_usb6": 2,
+    "wait_x_sync_tcmp": 2,
+    "wait_x_tmo0": 2,
+    "wait_x_tmo1": 1
+  },
+  "host_cmds": {
+    "LANE_CTRL": 211,
+    "POP_RX_FIFO": 245,
+    "PUSH_TX_FIFO": 70,
+    "READ_ID": 30,
+    "READ_IMEM": 15,
+    "READ_STATUS": 499,
+    "WRITE_IMEM": 122
+  },
+  "lanes": {
+    "L0": 72,
+    "L1": 54,
+    "L2": 44,
+    "L3": 41
+  },
+  "link_ops": {
+    "CDR_RST": 17,
+    "CRC_CHK": 14,
+    "CRC_ISR": 1,
+    "CRC_OSR": 1,
+    "CRC_REG": 10,
+    "CRC_RST": 25,
+    "LC_LUT": 80,
+    "STUFF_RST": 16
+  },
+  "mov_ops": {
+    "BREV": 15,
+    "BSWAP": 44,
+    "INV": 31,
+    "NONE": 586
+  },
+  "opcodes": {
+    "ALU": 1288,
+    "BIT": 62,
+    "CALL": 47,
+    "IN": 58,
+    "JMP": 457,
+    "LDI": 638,
+    "LINK": 166,
+    "LOOP": 42,
+    "MOV": 676,
+    "OUT": 48,
+    "PULL": 64,
+    "PUSH": 233,
+    "RET": 46,
+    "SET": 62,
+    "SYS": 284,
+    "WAIT": 144,
+    "XCHG": 2
+  },
+  "wait_modes": {
+    "INTERNAL": 45,
+    "PIN1": 79,
+    "PIN2": 18,
+    "SYNC8": 1
+  }
+}

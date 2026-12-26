@@ -1,0 +1,41 @@
+{
+  "extensionVersion": "1.6.1",
+  "fileName": "c:\\Users\\sdhai\\Desktop\\ChronIO\\verification\\directed\\waves\\ethernet_10mbps.vcd",
+  "markerTime": 182748111,
+  "altMarkerTime": null,
+  "displayTimeUnit": "µs",
+  "selectedSignal": {
+    "name": "tt_um_chronio.uo_out",
+    "msb": 7,
+    "lsb": 0
+  },
+  "zoomRatio": 0.00015750603962469658,
+  "scrollLeft": 183440148,
+  "defaultPixelTime": 1000000,
+  "displayedSignals": [
+    {
+      "dataType": "custom-variable",
+      "source": [
+        {
+          "name": "uo_out",
+          "scopePath": [
+            "tt_um_chronio"
+          ],
+          "netlistId": 13,
+          "signalId": 14,
+          "signalWidth": 8,
+          "msb": 2,
+          "lsb": 2
+        }
+      ],
+      "numberFormat": "binary",
+      "colorIndex": 0,
+      "rowHeight": 1,
+      "verticalScale": 1,
+      "nameType": "custom",
+      "customName": "ETH_TX",
+      "renderType": "binary",
+      "valueLinkEnable": false
+    }
+  ]
+}

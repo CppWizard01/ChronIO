@@ -1,0 +1,90 @@
+{
+  "alu_ops": {
+    "ADD": 2,
+    "AND": 1,
+    "BREV8": 3,
+    "CMP": 10,
+    "OR": 5,
+    "PAR": 3,
+    "SHL": 11,
+    "SHR": 17,
+    "SUB": 4,
+    "XOR": 2
+  },
+  "bit_ops": {
+    "BSET": 1
+  },
+  "conds": {
+    "ALWAYS": 23,
+    "C": 6,
+    "NZ": 7,
+    "PIN": 1,
+    "Z": 1
+  },
+  "corners": {
+    "at_io": 50,
+    "autopull": 5,
+    "autopush": 4,
+    "in_inv": 1,
+    "late_0": 2,
+    "loop_fixed": 30,
+    "push_other": 8,
+    "ser_io": 13,
+    "shift_cnt_1": 60,
+    "shift_cnt_16": 12
+  },
+  "crosses": {
+    "concurrent_4lane_x_late0": 1,
+    "stream_x_crc_auto_x_can5": 1,
+    "stream_x_crc_auto_x_manchester": 1,
+    "stream_x_crc_auto_x_usb6": 2,
+    "wait_x_sync_tcmp": 2
+  },
+  "host_cmds": {
+    "LANE_CTRL": 36,
+    "POP_RX_FIFO": 75,
+    "PUSH_TX_FIFO": 53,
+    "READ_ID": 1,
+    "READ_STATUS": 301,
+    "WRITE_IMEM": 20
+  },
+  "lanes": {
+    "L0": 20,
+    "L1": 14,
+    "L2": 1,
+    "L3": 1
+  },
+  "link_ops": {
+    "CDR_RST": 6,
+    "CRC_CHK": 4,
+    "CRC_REG": 3,
+    "CRC_RST": 11,
+    "LC_LUT": 35,
+    "STUFF_RST": 6
+  },
+  "mov_ops": {
+    "INV": 2,
+    "NONE": 220
+  },
+  "opcodes": {
+    "ALU": 58,
+    "BIT": 1,
+    "IN": 33,
+    "JMP": 38,
+    "LDI": 148,
+    "LINK": 65,
+    "LOOP": 30,
+    "MOV": 222,
+    "OUT": 43,
+    "PULL": 22,
+    "PUSH": 42,
+    "SET": 60,
+    "SYS": 98,
+    "WAIT": 65
+  },
+  "wait_modes": {
+    "INTERNAL": 24,
+    "PIN1": 35,
+    "PIN2": 6
+  }
+}

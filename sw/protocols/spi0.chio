@@ -1,0 +1,33 @@
+// SPI Mode 0 (CPOL=0, CPHA=0) — Controller (L0) + Hardware ext_clk Target (L1)
+.pin MOSI = uo[2], SCK = uo[3], CS_n = uo[4], MISO = ui[3]
+.pin T_MOSI = ui[4], T_SCK = ui[5], T_CS = ui[6]
+
+.lane 0 // Controller: idle SCK=0, setup on SCK=0, sample on SCK=1 (rising)
+    .pincfg out=MOSI in=MISO set=MOSI,SCK,CS_n side=SCK,CS_n side_opt
+    .sercfg msb_first
+    set pins, {CS_n=1, SCK=0, MOSI=0}
+loop:
+    pull                                // wait for byte from host TX FIFO
+    mov R0, OSR
+    shl R0, R0, 8                       // move byte into OSR[15:8] for MSB-first shift
+    mov OSR, R0
+    nop side(CS_n=0, SCK=0) [2]         // assert CS_n=0, SCK=0
+    repeat 8 {
+        out pins, 1 side(CS_n=0, SCK=0) [2] // drive MOSI with SCK=0
+        in  pins, 1 side(CS_n=0, SCK=1) [2] // raise SCK=1 and sample MISO
+    }
+    nop side(CS_n=1, SCK=0) [2]         // deassert CS_n=1, SCK=0
+    push                                // send captured byte to host RX FIFO
+    jmp loop
+
+.lane 1 // Target: hardware ext_clk receiver (Mode 0)
+    .pincfg in=T_MOSI
+    .sercfg msb_first ext_clk clk_pin=T_SCK
+    wait high pin(T_CS)                 // ignore reset CS_n=0 before controller idles
+tgt_loop:
+    wait low pin(T_CS)                  // wait for chip-select assertion
+    in.ser pins, 8                      // clock in 8 bits using external SCK
+    wait ser
+    push                                // forward captured byte to host RX FIFO
+    wait high pin(T_CS)                 // wait for chip-select release
+    jmp tgt_loop

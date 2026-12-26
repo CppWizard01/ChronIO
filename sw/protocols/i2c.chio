@@ -1,0 +1,66 @@
+// I2C Controller (400 kHz @ 60 MHz, exact .at timing) + Open-Drain Target
+// 50 clocks/phase -> 150 clocks/bit = 400.0 kHz (set TPER=200 for 100.0 kHz)
+.const TPER 50
+.pin SDA = uio[0], SCL = uio[1]
+
+.lane 0 // Controller: exact timestamped .at I/O (0-clock jitter)
+    .pincfg out=SDA in=SDA set=SCL
+    .sercfg msb_first
+    .set TPER = TPER
+    .set PINS = 0x0300                  // preload HIGH before enabling open-drain (no init glitch)
+    .pindirs open_drain=SDA,SCL
+
+loop:
+    pull                                // CPU -> OSR[7:0]
+    mov R0, OSR
+    shl R0, R0, 7                       // bit 15=0 (START), bits 14..7=D7..D0
+    or  R0, R0, 0x50                    // bit 6=1 (ACK rel), bit 5=0, bit 4=1 (STOP)
+    mov OSR, R0
+
+    sync 16                             // anchor first timestamp 16 clocks from now
+
+    // START: SDA=0 while SCL=1, then SCL=0
+    out.at pins, 1
+    set.at pins, {SCL=0}
+
+    // 8 data bits (setup SDA on SCL low, pulse SCL high, lower SCL)
+    repeat 8 {
+        out.at pins, 1
+        set.at pins, {SCL=1}
+        set.at pins, {SCL=0}
+    }
+
+    // 9th clock: release SDA=1, raise SCL, sample ACK, lower SCL
+    out.at pins, 1
+    set.at pins, {SCL=1}
+    in.at  pins, 1
+    set.at pins, {SCL=0}
+
+    // STOP: SDA=0, raise SCL=1, release SDA=1
+    out.at pins, 1
+    set.at pins, {SCL=1}
+    out.at pins, 1
+    wait time                           // hold idle for 1 full phase before next START
+    push                                // push ACK bit (ISR[0]) to host RX FIFO
+    jmp loop
+
+.lane 1 // On-chip Open-Drain I2C Target (receives byte and drives ACK=0)
+    .pincfg in=SDA set=SDA
+    .pindirs open_drain=SDA
+    .sercfg msb_first
+    set pins, {SDA=1}                   // release SDA
+
+tgt_loop:
+    wait pin2 p1hi_p0fall               // START: SCL=1, SDA falling
+    repeat 8 {
+        wait rise pin(SCL)
+        in pins, 1                      // sample D7..D0 into ISR[7:0] (MSB first)
+        wait fall pin(SCL)
+    }
+    set pins, {SDA=0}                   // drive open-drain ACK=0 on 9th clock
+    wait rise pin(SCL)
+    wait fall pin(SCL)
+    set pins, {SDA=1}                   // release SDA after ACK
+    push                                // send captured byte to host RX FIFO
+    wait pin2 p1hi_p0rise               // STOP: SCL=1, SDA rising
+    jmp tgt_loop

@@ -1,0 +1,19 @@
+// NES Gamepad Controller — uses hardware in.inv for active-low button lines
+// Triggered by a host TX FIFO push; latches and returns 8 pressed-button bits (1 = pressed)
+.pin LATCH = uo[2], CLK = uo[3], DATA = ui[3]
+
+.lane 0
+    .pincfg in=DATA set=LATCH,CLK side=CLK side_opt
+    .sercfg msb_first
+    set pins, {CLK=0, LATCH=0}
+loop:
+    pull                                // host triggers one gamepad poll
+    set pins, {CLK=0, LATCH=1} [2]      // latch button shift register
+    set pins, {CLK=0, LATCH=0} [2]
+    repeat 8 {
+        in.inv pins, 1 side(CLK=0) [1]  // active-low DATA inverted to 1 = pressed
+        nop            side(CLK=1) [1]  // shift gamepad to next button
+        nop            side(CLK=0) [1]
+    }
+    push                                // push 8-bit button mask (ISR[7:0])
+    jmp loop

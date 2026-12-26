@@ -1,0 +1,12 @@
+// CRV Profile 3: WAIT.TMO dual-pin test (parameterized condition and timeout limit)
+.const TMO_LIM 60
+.pin SDA = uio[0]
+
+.lane 0
+    .pincfg in=SDA
+    .set TMO = TMO_LIM
+    wait.tmo pin2 p1hi_p0fall
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

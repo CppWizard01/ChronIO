@@ -1,0 +1,18 @@
+// CRV Profile 4: Standalone hardware CRC-32 feed check (feeds replaced per seed)
+.const POLY_LO 0x8320
+.const POLY_HI 0xEDB8
+
+.lane 0
+    .lccfg crc32
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+    crc.rst
+    // FEEDS_START
+    ldi R1, 0x1234
+    crc.reg R1, 16
+    // FEEDS_END
+    mov ISR, CRCL
+    push
+    mov ISR, CRCH
+    push
+    halt

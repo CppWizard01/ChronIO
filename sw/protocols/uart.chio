@@ -1,0 +1,38 @@
+// UART 8N1 loopback — TX on uo[2], RX on ui[3]
+// Default: 115,200 baud (TPER = 521 clocks @ 60 MHz, 0.03% error)
+.const TPER 521
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0 // TX
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle line HIGH
+    .set TPER = TPER
+tx_loop:
+    pull                    // wait for byte from host TX FIFO
+    sync 16                 // start bit 16 clocks from now
+    set.at pins, {TX=0}     // start bit (LOW)
+    repeat 8 {
+        out.at pins, 1      // 8 data bits, LSB first
+    }
+    set.at pins, {TX=1}     // stop bit (HIGH)
+    wait time               // hold full stop bit
+    jmp tx_loop
+
+.lane 1 // RX
+    .pincfg in=RX
+    .set TPER = TPER
+    ldi R1, TPER / 2        // half-bit offset to sample mid-bit
+rx_loop:
+    wait.sync fall pin(RX)  // catch falling edge of start bit
+    mov R0, TCMP
+    add R0, R0, R1          // TCMP = edge + 1.5 bit times
+    mov TCMP, R0
+    repeat 8 {
+        in.at pins, 1       // sample 8 bits into ISR[15:8]
+    }
+    mov R2, ISR
+    shr R2, R2, 8           // right-align byte to ISR[7:0]
+    mov ISR, R2
+    push                    // send byte to host RX FIFO
+    wait high pin(RX)       // wait for stop bit HIGH
+    jmp rx_loop

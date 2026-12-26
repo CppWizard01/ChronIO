@@ -1,0 +1,8 @@
+// CRV Profile 6: Post-recovery sanity program after CS_n abort and ena=0 reset
+.const VAL 0x1234
+
+.lane 0
+    ldi R0, VAL
+    mov.bswap ISR, R0
+    push
+    halt

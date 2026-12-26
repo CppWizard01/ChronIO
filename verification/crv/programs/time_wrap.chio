@@ -1,0 +1,18 @@
+// CRV 1-shot test: pending set.at scheduled across TIME 0xFFFF -> 0x0000 wraparound
+.const TPER 32
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    set pins, {TX=0}
+    .set TPER = TPER
+    sync 40
+    repeat 2 {
+        set.at pins, {TX=1}
+        set.at pins, {TX=0}
+    }
+    in.at null, 1
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

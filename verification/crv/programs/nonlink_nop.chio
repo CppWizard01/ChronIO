@@ -1,0 +1,19 @@
+// CRV Profile 4: Non-link lane (Lane 2/3) safe-NOP verification for .ser and LINK ops
+.const VAL_A 0xA55A
+.const VAL_B 0x5A0F
+.pin TX = uo[2], RX = ui[3]
+
+.lane 2
+    .pincfg out=TX in=RX
+    ldi R1, VAL_A
+    ldi R2, VAL_B
+    crc.rst.zero
+    crc.reg R1, 16
+    out.ser pins, 8
+    in.ser pins, 8
+    stuff.rst
+    cdr.rst
+    xor R0, R1, R2
+    mov ISR, R0
+    push
+    halt

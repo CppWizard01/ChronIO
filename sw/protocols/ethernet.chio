@@ -1,0 +1,49 @@
+// 10BASE-T Ethernet (10.000 Mbps @ 60 MHz) — Manchester stream + auto CRC-32
+// SERDIV = 3 clocks/half-bit (6 clocks/bit = 10.000 Mbps)
+.const DIV 3
+.const POLY_LO 0x8320       // IEEE 802.3 reflected CRC-32: 0xEDB88320
+.const POLY_HI 0xEDB8
+.const RES_LO  0x20E3       // Expected IEEE 802.3 residue: 0xDEBB20E3
+.const RES_HI  0xDEBB
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0 // TX: stream 6 words (4 payload + 2 FCS) with Manchester + crc_auto
+    .pincfg out=TX set=TX
+    set pins, {TX=0}
+    .set SERDIV = DIV
+    .lccfg two_phase crc32 stream crc_auto
+    .linecode manchester
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+    crc.rst
+    wait evt 1              // wait until RX is armed
+    sig 0                   // launch RX
+    out.ser.autopull pins, 16
+    wait ser
+    halt
+
+.lane 1 // RX: stream 6 words with autopush + crc_auto, then verify CRC-32
+    .pincfg in=RX
+    .set SERDIV = DIV
+    .lccfg two_phase crc32 stream crc_auto
+    .linecode manchester
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+    .set CRCCHKL = RES_LO
+    .set CRCCHKH = RES_HI
+    crc.rst
+    sig 1                   // tell TX we are ready
+    wait evt 0              // start aligned with TX
+    in.ser.autopush pins, 16 // continuous 0-gap Manchester stream
+wait_rx6:
+    mov R0, STATUS
+    shr R0, R0, 12          // RX_LVL sits in STATUS[15:12]
+    cmp R0, 6
+    jmp.c wait_rx6          // wait until all 6 words are pushed
+    cdr.rst                 // cleanly stop streaming mode
+    nop                     // let final crc_auto 8-step update settle
+    crc.chk                 // compare hardware CRC-32 against residue
+    mov R0, STATUS
+    mov ISR, R0
+    push                    // report STATUS (bit 5 = CRCOK)
+    halt

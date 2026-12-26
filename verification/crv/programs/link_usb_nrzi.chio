@@ -1,0 +1,72 @@
+// CRV Profile 4: USB differential NRZI + 6-ones stuffing + DPLL + USB CRC-16
+.const DIV 12
+.const POLY 0xA001
+.const RES 0xB001
+.const SYNC_PID 0xC380
+.pin DP = uo[2], DM = uo[3], RX_DP = ui[3]
+
+.lane 0
+    .pincfg out=DP set=DP,DM
+    set pins, {DM=0, DP=1}
+    .set SERDIV = DIV
+    .lccfg stuff_len=6 diff stream
+    .linecode nrzi
+    .set POLYL = POLY
+    .set POLYH = 0
+    stuff.rst
+    crc.rst
+    pull
+    mov R1, OSR
+    crc.reg R1, 16
+    mov.inv R2, CRCL
+    ldi R0, SYNC_PID
+    mov ISR, R0
+    push.to(0)
+    mov ISR, R1
+    push.to(0)
+    mov ISR, R2
+    push.to(0)
+    out null, 16
+    wait evt 1
+    sig 0
+    out.ser.autopull pins, 16
+    wait ser
+    nop [8]
+    set pins, {DM=0, DP=1}
+    halt
+
+.lane 1
+    .pincfg in=RX_DP
+    .set SERDIV = DIV
+    .lccfg stuff_len=6 dpll stream crc_auto
+    .linecode nrzi
+    .set POLYL = POLY
+    ldi R0, 0
+    mov POLYH, R0
+    mov CRCCHKH, R0
+    .set CRCCHKL = RES
+    stuff.rst
+    cdr.rst
+    crc.rst
+    sig 1
+    wait evt 0
+    nop
+    in.ser.autopush pins, 16
+wait_hdr:
+    mov R0, STATUS
+    shr R0, R0, 12
+    cmp R0, 1
+    jmp.c wait_hdr
+    crc.rst
+wait_rx3:
+    mov R0, STATUS
+    shr R0, R0, 12
+    cmp R0, 3
+    jmp.c wait_rx3
+    cdr.rst
+    nop
+    crc.chk
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

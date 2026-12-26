@@ -1,0 +1,419 @@
+// Mutation-hardening 4-lane stress program (100% .chio)
+// Covers:
+//   L0: CRC-32 / CRC-16 / CRC-8 / CRC-5 sweep (1..16-bit feeds) + 4-state Miller TX
+//   L1: 4-state Miller RX (DPLL + stream) + CRC-32 / CRC-16 / CRC-8 / CRC-5 sweep
+//   L2: All 16 ALU ops, 4 BIT ops, shifts (in/out/inv/ones/zeroes), 4-deep CALL/RET,
+//       LOOP, X/Y_DEC, cond JMPs, uio[7:0] push-pull + open-drain toggle/readback,
+//       .at timed I/O on uo[4]/side uo[6], WAIT TMO timeout, PUSH.TO(3)
+//   L3: Full ALU/BIT/shift/CALL/LOOP/X_DEC/Y_DEC, .at timed I/O on uo[5],
+//       WAIT EVT 2 receiving L2 PUSH.TO(3), IRQ trigger, STATUS push
+
+.const DIV 6
+.pin TX = uo[2], RX = ui[3], L2P = uo[4], L2S = uo[6], L3P = uo[5]
+
+// ==================== LANE 0: CRC SWEEP + 4-STATE MILLER TX ====================
+.lane 0
+    // CRC-32 sweep (IEEE 802.3 reflected) across varied bit counts and values
+    .lccfg crc32
+    .set POLYL = 0x8320
+    .set POLYH = 0xEDB8
+    crc.rst
+    ldi R1, 0xA55A
+    crc.reg R1, 16
+    ldi R1, 0xFFFF
+    crc.reg R1, 12
+    ldi R1, 0x0000
+    crc.reg R1, 7
+    ldi R1, 0x8001
+    crc.reg R1, 5
+    ldi R1, 0x55AA
+    crc.reg R1, 8
+    ldi R1, 0xCAFE
+    crc.reg R1, 4
+    ldi R1, 0x0001
+    crc.reg R1, 1
+    mov ISR, CRCL
+    push
+    mov ISR, CRCH
+    push
+
+    // CRC-16 sweep (Modbus/USB reflected 0xA001)
+    .set LCCFG = 0
+    .set POLYL = 0xA001
+    .set POLYH = 0x0000
+    crc.rst
+    ldi R1, 0x1234
+    crc.reg R1, 16
+    ldi R1, 0xBEEF
+    crc.reg R1, 12
+    ldi R1, 0x005A
+    crc.reg R1, 8
+    mov R2, CRCL
+
+    // CRC-8 sweep (0x008C)
+    .set POLYL = 0x008C
+    .set POLYH = 0x0000
+    crc.rst
+    ldi R1, 0xCAFE
+    crc.reg R1, 8
+    ldi R1, 0x001F
+    crc.reg R1, 5
+    mov R3, CRCL
+    xor R2, R2, R3
+    mov ISR, R2
+    push
+
+    // CRC-5 sweep (USB 0x0014)
+    .set POLYL = 0x0014
+    .set POLYH = 0x0000
+    crc.rst
+    ldi R1, 0x5AA5
+    crc.reg R1, 11
+    ldi R1, 0x0003
+    crc.reg R1, 4
+    mov ISR, CRCL
+    push
+
+    // 4-state Miller stream TX (pulls 2 words from L0 TX FIFO)
+    .pincfg out=TX set=TX
+    set pins, {TX=0}
+    .set SERDIV = DIV
+    .lccfg two_phase stream
+    .linecode miller
+    wait evt 1
+    sig 0
+    out.ser.autopull pins, 16
+    wait ser
+    halt
+
+// ==================== LANE 1: 4-STATE MILLER RX + CRC SWEEP ====================
+.lane 1
+    .pincfg in=RX
+    .set SERDIV = DIV
+    .lccfg two_phase dpll stream
+    .linecode miller
+    cdr.rst
+    sig 1
+    wait evt 0
+    in.ser.autopush pins, 16
+w_rx2:
+    mov R0, STATUS
+    shr R0, R0, 12
+    cmp R0, 2
+    jmp.c w_rx2
+    cdr.rst
+
+    // Independent CRC-32/16/8/5 sweep on Lane 1's CRC engine
+    .lccfg crc32
+    .set POLYL = 0x8320
+    .set POLYH = 0xEDB8
+    crc.rst
+    ldi R1, 0x5AA5
+    crc.reg R1, 16
+    ldi R1, 0x1234
+    crc.reg R1, 12
+    ldi R1, 0xFFFF
+    crc.reg R1, 7
+    ldi R1, 0x0000
+    crc.reg R1, 4
+    ldi R1, 0x0001
+    crc.reg R1, 1
+    mov R2, CRCL
+    mov R3, CRCH
+    xor R2, R2, R3
+
+    .set LCCFG = 0
+    .set POLYL = 0xA001
+    .set POLYH = 0x0000
+    crc.rst
+    ldi R1, 0xBEEF
+    crc.reg R1, 16
+    mov R3, CRCL
+    xor R2, R2, R3
+
+    .set POLYL = 0x008C
+    .set POLYH = 0x0000
+    crc.rst
+    ldi R1, 0xA55A
+    crc.reg R1, 8
+    mov R3, CRCL
+    xor R2, R2, R3
+
+    .set POLYL = 0x0014
+    .set POLYH = 0x0000
+    crc.rst
+    ldi R1, 0x8001
+    crc.reg R1, 11
+    mov ISR, R2
+    push
+    mov ISR, CRCL
+    push
+    halt
+
+// ==================== LANE 2: FULL DATAPATH / CTRL / GPIO / .AT / TMO ====================
+.lane 2
+    // Pull 4 seeds from L2 depth-4 TX FIFO
+    pull
+    mov R0, OSR
+    pull
+    mov R1, OSR
+    pull
+    mov R2, OSR
+    pull
+    mov R3, OSR
+
+    // All 16 ALU ops + flags across R0..R7
+    add  R4, R0, R1
+    adc  R5, R4, R2
+    sub  R6, R5, R3
+    sbc  R7, R6, R0
+    cmp  R7, R1
+    jmp.c l2_c1
+    add  R7, R7, 3
+l2_c1:
+    and  R4, R4, R2
+    or   R5, R5, R3
+    xor  R6, R6, R4
+    shl  R4, R4, 3
+    shr  R5, R5, 5
+    asr  R6, R6, 4
+    rol  R7, R7, 7
+    ror  R4, R4, 6
+    par  R5, R6
+    brev8 R6, R7
+    tst  R4, R5
+    jmp.z l2_z1
+    add  R0, R0, R6
+l2_z1:
+    jmp.nz l2_nz1
+    add  R0, R0, 1
+l2_nz1:
+    // Bit ops + mov.inv / mov.bswap
+    bset R0, R0, 15
+    bclr R0, R0, 0
+    btgl R0, R0, 7
+    btst R0, 7
+    jmp.z l2_bt
+    xor  R0, R0, R4
+l2_bt:
+    mov.inv R4, R5
+    mov.bswap R5, R0
+    mov.brev R6, R0
+    xor  R0, R0, R4
+    add  R0, R0, R5
+    xor  R0, R0, R6
+
+    // Shift engine: in/in.inv/out/out.inv + ones/zeroes
+    mov  OSR, R1
+    ldi  R6, 0
+    mov  ISR, R6
+    in   osr, 4
+    out  isr, 1
+    in.inv osr, 8
+    out.inv isr, 16
+    in   ones, 4
+    in   null, 4
+    mov  R4, ISR
+    xor  R0, R0, R4
+
+    // 4-deep CALL/RET chain + LOOP + X_DEC / Y_DEC
+    call sub1
+    ldi  X, 2
+l2_x:
+    add  R0, R0, X
+    jmp.x_dec l2_x
+    ldi  Y, 2
+l2_y:
+    xor  R0, R0, Y
+    jmp.y_dec l2_y
+    repeat 2 {
+        add  R0, R0, 5
+    }
+    add  R0, R0, 1
+
+    // Toggle all uio[7:0] OE and OUT bits (push-pull + open-drain + readback)
+    .pincfg in=uio[0] reg=R7
+    ldi  R7, 0x00FF
+    mov  PINDIRS, R7
+    ldi  R7, 0xFF00
+    mov  PINS, R7
+    nop [1]
+    ldi  R7, 0xAA00
+    mov  PINS, R7
+    nop [1]
+    ldi  R7, 0x5500
+    mov  PINS, R7
+    nop [1]
+    ldi  R7, 0x0000
+    mov  PINS, R7
+    nop [1]
+    ldi  R7, 0xFF00
+    mov  PINDIRS, R7
+    mov  PINS, R7
+    nop [2]
+    in   pins, 8
+    mov  R4, ISR
+    xor  R0, R0, R4
+    ldi  R7, 0x0000
+    mov  PINDIRS, R7
+
+    // .AT timed I/O + sideset on uo[4]/uo[6] (in=ui[7] avoids Host SPI SCK ui[0])
+    .pincfg in=ui[7] out=L2P set=L2P side=L2S side_opt reg=R7
+    ldi  R7, 24
+    mov  TPER, R7
+    sync 32
+    set.at pins, {L2P=1} side(L2S=1)
+    out.at pins, 1 side(L2S=0)
+    in.at  pins, 1
+    wait time
+    mov  R4, ISR
+    xor  R0, R0, R4
+
+    // WAIT TMO timeout (ui[7] stays 0)
+    ldi  R7, 16
+    mov  TMO, R7
+    wait.tmo high pin(7)
+    jmp.t l2_tmo_ok
+    ldi  R0, 0xDEAD
+l2_tmo_ok:
+    add  R0, R0, 7
+    mov  ISR, R0
+    push.to(3)
+    sig  2
+    mov  ISR, R0
+    push
+    mov  R4, STATUS
+    and  R4, R4, 0x0008
+    mov  ISR, R4
+    push
+    halt
+
+sub1:
+    call sub2
+    add  R0, R0, 1
+    ret
+sub2:
+    call sub3
+    xor  R0, R0, 2
+    ret
+sub3:
+    call sub4
+    add  R0, R0, 3
+    ret
+sub4:
+    xor  R0, R0, 4
+    ret
+
+// ==================== LANE 3: FULL DATAPATH / CTRL / .AT / EVT / IRQ ====================
+.lane 3
+    pull
+    mov R0, OSR
+    pull
+    mov R1, OSR
+    pull
+    mov R2, OSR
+    pull
+    mov R3, OSR
+
+    // All 16 ALU ops + flags across R0..R7
+    add  R4, R0, R1
+    adc  R5, R4, R2
+    sub  R6, R5, R3
+    sbc  R7, R6, R0
+    cmp  R7, R2
+    jmp.nc l3_nc1
+    xor  R7, R7, 9
+l3_nc1:
+    and  R4, R4, R3
+    or   R5, R5, R2
+    xor  R6, R6, R5
+    shl  R4, R4, 2
+    shr  R5, R5, 3
+    asr  R6, R6, 5
+    rol  R7, R7, 9
+    ror  R4, R4, 4
+    par  R5, R4
+    brev8 R6, R5
+    tst  R6, R7
+    jmp.z l3_z1
+    add  R0, R0, R6
+l3_z1:
+    bset R0, R0, 14
+    bclr R0, R0, 1
+    btgl R0, R0, 8
+    btst R0, 8
+    jmp.nz l3_bt
+    add  R0, R0, R7
+l3_bt:
+    mov.inv R4, R6
+    mov.bswap R5, R0
+    mov.brev R6, R0
+    xor  R0, R0, R4
+    add  R0, R0, R5
+    xor  R0, R0, R6
+
+    // Shift engine on Lane 3
+    mov  OSR, R2
+    ldi  R6, 0
+    mov  ISR, R6
+    in   osr, 8
+    out  isr, 4
+    in.inv osr, 1
+    out.inv isr, 16
+    in   ones, 4
+    in   null, 4
+    mov  R4, ISR
+    xor  R0, R0, R4
+
+    // 4-deep CALL/RET + X_DEC / Y_DEC
+    call s1
+    ldi  X, 2
+l3_x:
+    xor  R0, R0, X
+    jmp.x_dec l3_x
+    ldi  Y, 2
+l3_y:
+    add  R0, R0, Y
+    jmp.y_dec l3_y
+
+    // .AT timed I/O on uo[5] (in=ui[7] avoids Host SPI SCK ui[0])
+    .pincfg in=ui[7] out=L3P set=L3P reg=R7
+    ldi  R7, 20
+    mov  TPER, R7
+    sync 32
+    set.at pins, {L3P=1}
+    out.at pins, 1
+    in.at  pins, 1
+    wait time
+    mov  R4, ISR
+    xor  R0, R0, R4
+
+    // Receive word forwarded from Lane 2 via PUSH.TO(3)
+    wait evt 2
+    pull
+    mov  R4, OSR
+    xor  R0, R0, R4
+    irq
+    mov  ISR, R0
+    push
+    mov  R4, STATUS
+    and  R4, R4, 0x0008
+    mov  ISR, R4
+    push
+    halt
+
+s1:
+    call s2
+    add  R0, R0, 11
+    ret
+s2:
+    call s3
+    xor  R0, R0, 13
+    ret
+s3:
+    call s4
+    add  R0, R0, 17
+    ret
+s4:
+    xor  R0, R0, 19
+    ret

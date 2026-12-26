@@ -1,0 +1,52 @@
+// CRV Profile 5: 4-lane PUSH.to pipeline with event handshake and IRQ
+.const COUNT 3
+.const K0 0x12
+.const K1 0x34
+.const EVT_ID 0
+
+.lane 0
+    ldi X, COUNT
+    ldi R2, K0
+l0:
+    pull
+    mov R0, OSR
+    xor R0, R0, R2
+    mov ISR, R0
+    push.to(1)
+    sig EVT_ID
+    jmp.x_dec l0
+    halt
+
+.lane 1
+    ldi X, COUNT
+    ldi R2, K1
+    wait evt EVT_ID
+l1:
+    pull
+    mov R0, OSR
+    add R0, R0, R2
+    mov ISR, R0
+    push.to(2)
+    jmp.x_dec l1
+    halt
+
+.lane 2
+    ldi X, COUNT
+l2:
+    pull
+    mov R0, OSR
+    mov.bswap ISR, R0
+    push.to(3)
+    jmp.x_dec l2
+    halt
+
+.lane 3
+    ldi X, COUNT
+l3:
+    pull
+    mov R0, OSR
+    mov.inv ISR, R0
+    push
+    irq
+    jmp.x_dec l3
+    halt

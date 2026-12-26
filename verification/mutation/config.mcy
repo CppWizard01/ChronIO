@@ -1,0 +1,49 @@
+[options]
+size 200
+seed 42
+tags COVERED UNCOVERED EQUIV
+select * t:RM_IHPSG13_1P_1024x32_c2_bm_bist %d
+
+[script]
+read_verilog -sv ../../src/sram_bb.v ../../src/project.v
+prep -top tt_um_chronio
+opt -full
+
+[logic]
+if result("test_sim_t1") == "FAIL":
+    tag("COVERED")
+elif result("test_sim_t2") == "FAIL":
+    tag("COVERED")
+elif result("test_eq") == "PASS":
+    tag("EQUIV")
+else:
+    tag("UNCOVERED")
+
+[report]
+covered = tags("COVERED")
+uncovered = tags("UNCOVERED")
+equiv = tags("EQUIV")
+total = covered + uncovered + equiv
+non_equiv = covered + uncovered
+score = (100.0 * covered / non_equiv) if non_equiv else 0.0
+print(f"Total mutants:          {total}")
+print(f"Killed (COVERED):       {covered}")
+print(f"Equivalent (EQUIV):     {equiv}")
+print(f"Missed (UNCOVERED):     {uncovered}")
+print(f"Killed / Total:         {covered}/{total} ({(100.0 * covered / total) if total else 0.0:.2f}%)")
+print(f"Mutation score:         {covered}/{non_equiv} ({score:.2f}%)")
+
+[test test_sim_t1]
+maxbatchsize 100
+expect PASS FAIL
+run bash $PRJDIR/test_sim.sh t1
+
+[test test_sim_t2]
+maxbatchsize 25
+expect PASS FAIL
+run bash $PRJDIR/test_sim.sh t2
+
+[test test_eq]
+maxbatchsize 1
+expect PASS FAIL
+run bash $PRJDIR/test_eq.sh

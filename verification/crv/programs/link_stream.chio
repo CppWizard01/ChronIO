@@ -1,0 +1,35 @@
+// CRV Profile 4: Parameterized line-code loopback (biphase_m/s, miller, nrz, nrz_inv, manchester_thomas)
+.const DIV 6
+.const N_WORDS 2
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=0}
+    .set SERDIV = DIV
+    .lccfg two_phase stream
+    .linecode biphase_m
+    stuff.rst
+    wait evt 1
+    sig 0
+    out.ser.autopull pins, 16
+    wait ser
+    halt
+
+.lane 1
+    .pincfg in=RX
+    .set SERDIV = DIV
+    .lccfg two_phase stream
+    .linecode biphase_m
+    stuff.rst
+    cdr.rst
+    sig 1
+    wait evt 0
+    in.ser.autopush pins, 16
+wait_rx:
+    mov R0, STATUS
+    shr R0, R0, 12
+    cmp R0, N_WORDS
+    jmp.c wait_rx
+    cdr.rst
+    halt

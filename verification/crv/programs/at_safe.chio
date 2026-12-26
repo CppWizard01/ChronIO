@@ -1,0 +1,20 @@
+// CRV Profile 3: Safe timestamped .at pin toggles (expects exact TPER spacing, LATE=0)
+.const TPER 20
+.const SYNC_OFF 24
+.const PAIRS 4
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    set pins, {TX=0}
+    .set TPER = TPER
+    sync SYNC_OFF
+    repeat PAIRS {
+        set.at pins, {TX=1}
+        set.at pins, {TX=0}
+    }
+    in.at null, 1
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

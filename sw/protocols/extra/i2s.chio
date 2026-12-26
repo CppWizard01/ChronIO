@@ -1,0 +1,31 @@
+// Philips I2S 16-bit Stereo Audio TX — 1-BCLK LRCLK (WS) lead before MSB
+.pin SDATA = uo[2], BCLK = uo[3], LRCLK = uo[4]
+
+.lane 0 // TX: pulls interleaved [Left, Right] 16-bit samples from TX FIFO
+    .pincfg out=SDATA set=SDATA,BCLK,LRCLK side=BCLK,LRCLK side_opt
+    .sercfg msb_first
+    set pins, {LRCLK=1, BCLK=0, SDATA=0}
+
+    // Initial 1-BCLK WS lead: drop LRCLK=0 before Left MSB
+    nop side(LRCLK=0, BCLK=0) [1]
+    nop side(LRCLK=0, BCLK=1) [1]
+
+loop:
+    // Left channel (LRCLK=0, flip LRCLK=1 on final bit to lead Right channel)
+    pull
+    repeat 15 {
+        out pins, 1 side(LRCLK=0, BCLK=0) [1]
+        nop         side(LRCLK=0, BCLK=1) [1]
+    }
+    out pins, 1 side(LRCLK=1, BCLK=0) [1]
+    nop         side(LRCLK=1, BCLK=1) [1]
+
+    // Right channel (LRCLK=1, flip LRCLK=0 on final bit to lead next Left channel)
+    pull
+    repeat 15 {
+        out pins, 1 side(LRCLK=1, BCLK=0) [1]
+        nop         side(LRCLK=1, BCLK=1) [1]
+    }
+    out pins, 1 side(LRCLK=0, BCLK=0) [1]
+    nop         side(LRCLK=0, BCLK=1) [1]
+    jmp loop

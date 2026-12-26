@@ -1,0 +1,94 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ChronIO",
+  "scopeName": "source.chio",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#labels" },
+    { "include": "#directives" },
+    { "include": "#delay" },
+    { "include": "#modifiers" },
+    { "include": "#control" },
+    { "include": "#instructions" },
+    { "include": "#sfrs" },
+    { "include": "#keywords" },
+    { "include": "#gprs" },
+    { "include": "#numbers" },
+    { "include": "#constants" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.semicolon.chio",
+          "match": ";.*$"
+        },
+        {
+          "name": "comment.line.double-slash.chio",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "labels": {
+      "match": "^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*:",
+      "captures": {
+        "1": { "name": "entity.name.function.label.chio" }
+      }
+    },
+    "directives": {
+      "match": "(?i)(?:^|(?<=\\s))\\.(?:const|lane|pin|pincfg|pindirs|sercfg|set|lccfg|linecode)\\b",
+      "name": "keyword.control.directive.chio"
+    },
+    "delay": {
+      "match": "(\\[)\\s*([^\\[\\]]+)\\s*(\\])",
+      "captures": {
+        "1": { "name": "punctuation.section.brackets.begin.chio" },
+        "2": {
+          "patterns": [
+            { "include": "#numbers" },
+            { "include": "#constants" },
+            { "include": "#operators" }
+          ]
+        },
+        "3": { "name": "punctuation.section.brackets.end.chio" }
+      }
+    },
+    "modifiers": {
+      "match": "(?i)\\.(?:at|ser|autopull|autopush|inv|brev|bswap|blk|noblock|iffull|ifempty|to|other|tmo|sync|keep|hi|lo|rst|zero|reg|osr|isr|chk|lut|always|z|nz|c|nc|x_dec|y_dec|pin|npin|osre|rxf|txe|serbusy|t|evt|crcok)\\b",
+      "name": "entity.name.type.modifier.chio"
+    },
+    "control": {
+      "match": "(?i)\\b(?:jmp|call|ret|repeat|wait|halt)\\b",
+      "name": "keyword.control.chio"
+    },
+    "instructions": {
+      "match": "(?i)\\b(?:ldi|mov|mvn|out|in|set|xchg|push|pull|nop|irq|sig|clr|trig|brk|sync|add|sub|adc|sbc|and|or|xor|shl|shr|asr|rol|ror|cmp|tst|par|brev8|bset|bclr|btgl|btst|crc|stuff|cdr|lc)\\b",
+      "name": "storage.type.instruction.chio"
+    },
+    "keywords": {
+      "match": "(?i)\\b(?:side|pin|npin|pindirs|pins|pc|null|ones|tstamp|low|high|rise|fall|pin2|p1hi_p0fall|p1hi_p0rise|both_low|diff|sync8|time|evt|ser|fifo|tx|rx|keep|to|other|reg|two_phase|stuff_len|dpll|crc32|stuff_same|stream|crc_auto|out_cnt|set_cnt|side_cnt|side_opt|evt_sel|nrz|nrz_inv|nrzi|manchester|manchester_thomas|biphase_m|biphase_s|miller|ui|uo|uio|open_drain|msb_first|cpol|cpha|ext_clk|clk_pin)\\b",
+      "name": "support.type.chio"
+    },
+    "sfrs": {
+      "match": "(?i)\\b(?:OSR|ISR|PINS|PINDIRS|TIME|TCMP|TSTAMP|TMO|FIFO|CRCL|CRCH|POLYL|POLYH|SERDIV|SERCFG|LCCFG|STATUS|EVT|TPER|CRCCHKL|CRCCHKH|LANEID|PINCFG0|PINCFG1)\\b",
+      "name": "variable.other.constant.sfr.chio"
+    },
+    "gprs": {
+      "match": "(?i)\\b(?:R[0-7]|X|Y)\\b",
+      "name": "variable.parameter.register.chio"
+    },
+    "numbers": {
+      "match": "#?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\\b\\d+\\b)",
+      "name": "constant.numeric.chio"
+    },
+    "constants": {
+      "match": "\\b[A-Z][A-Z0-9_]{2,}\\b",
+      "name": "variable.other.constant.chio"
+    },
+    "operators": {
+      "match": "<<|>>|[+\\-*/%&|^~=]",
+      "name": "keyword.operator.chio"
+    }
+  }
+}

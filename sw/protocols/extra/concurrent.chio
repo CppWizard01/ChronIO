@@ -1,0 +1,112 @@
+// 4-Lane Concurrent Multi-Protocol (non-overlapping pins)
+// L0: UART TX 1 Mbaud .at (uo[2])     | L1: 10BASE-T 10 Mbps TX (uo[3])
+// L2: SPI0 Controller (uo[5:7],ui[4]) | L3: I2C 400 kHz .at Controller (uio[1:0])
+.const UART_TPER 60
+.const ETH_DIV   3
+.const I2C_TPER  50
+.const POLY_LO   0x8320
+.const POLY_HI   0xEDB8
+
+.pin UART_TX  = uo[2]
+.pin ETH_TX   = uo[3]
+.pin SPI_MOSI = uo[5], SPI_SCK = uo[6], SPI_CS = uo[7], SPI_MISO = ui[4]
+.pin I2C_SDA  = uio[0], I2C_SCL = uio[1]
+
+.lane 0 // UART TX 1 Mbaud (.at, sends 2 bytes then pushes STATUS for LATE check)
+    .pincfg out=UART_TX set=UART_TX
+    set pins, {UART_TX=1}
+    .set TPER = UART_TPER
+    ldi R3, 2
+u_tx_loop:
+    pull
+    sync 16
+    set.at pins, {UART_TX=0}
+    repeat 8 {
+        out.at pins, 1
+    }
+    set.at pins, {UART_TX=1}
+    wait time
+    sub R3, R3, 1
+    jmp.nz u_tx_loop
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt
+
+.lane 1 // 10BASE-T Ethernet 10.000 Mbps TX (Manchester stream + auto CRC-32)
+    .pincfg out=ETH_TX set=ETH_TX
+    set pins, {ETH_TX=0}
+    .set SERDIV = ETH_DIV
+    .lccfg two_phase crc32 stream crc_auto
+    .linecode manchester
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+    crc.rst
+    out.ser.autopull pins, 16
+    wait ser
+    halt
+
+.lane 2 // SPI Mode 0 Controller (2 bytes, MSB-first via brev8 on non-link lane)
+    .pincfg out=SPI_MOSI in=SPI_MISO set=SPI_MOSI,SPI_SCK,SPI_CS side=SPI_SCK,SPI_CS side_opt
+    set pins, {SPI_CS=1, SPI_SCK=0, SPI_MOSI=0}
+    ldi R3, 2
+spi_loop:
+    pull
+    mov R0, OSR
+    brev8 R0, R0
+    mov OSR, R0
+    nop side(SPI_CS=0, SPI_SCK=0) [2]
+    repeat 8 {
+        out pins, 1 side(SPI_CS=0, SPI_SCK=0) [2]
+        in  pins, 1 side(SPI_CS=0, SPI_SCK=1) [2]
+    }
+    nop side(SPI_CS=1, SPI_SCK=0) [2]
+    mov R2, ISR
+    shr R2, R2, 8
+    brev8 R2, R2
+    mov ISR, R2
+    push
+    sub R3, R3, 1
+    jmp.nz spi_loop
+    halt
+
+.lane 3 // I2C 400 kHz .at Controller (2 bytes, MSB-first via brev8, then STATUS)
+    .pincfg out=I2C_SDA in=I2C_SDA set=I2C_SCL
+    .set TPER = I2C_TPER
+    .set PINS = 0x0300                  // preload HIGH before open-drain (no glitch)
+    .pindirs open_drain=I2C_SDA,I2C_SCL
+    ldi R3, 2
+i2c_loop:
+    pull
+    mov R0, OSR
+    brev8 R0, R0
+    shl R0, R0, 1
+    ldi R1, 0x0A00
+    or  R0, R0, R1
+    mov OSR, R0
+    sync 16
+    out.at pins, 1
+    set.at pins, {I2C_SCL=0}
+    repeat 8 {
+        out.at pins, 1
+        set.at pins, {I2C_SCL=1}
+        set.at pins, {I2C_SCL=0}
+    }
+    out.at pins, 1
+    set.at pins, {I2C_SCL=1}
+    in.at  pins, 1
+    set.at pins, {I2C_SCL=0}
+    out.at pins, 1
+    set.at pins, {I2C_SCL=1}
+    out.at pins, 1
+    wait time
+    mov R2, ISR
+    shr R2, R2, 15                      // right-align ACK bit to ISR[0]
+    mov ISR, R2
+    push
+    sub R3, R3, 1
+    jmp.nz i2c_loop
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

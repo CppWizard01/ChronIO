@@ -955,7 +955,7 @@ let create (i : _ I.t) : _ O.t =
     isr_load_w.(l)      <== mov_wr 9;
     isr_load_data_w.(l) <== mov_result;
     isr_shift_w.(l)     <== ((lane_issue_run &: ~:(ex_ser.value) &: (ex_is_in.value |: ex_is_xchg.value)) |: (lane_issue &: ex_out_isr) |: wake |: bit_isr_shift);
-    isr_in_data_w.(l)   <== mux2 bit_isr_shift bit_isr_data (mux2 wake replay_val (mux2 (lane_issue &: ex_out_isr) ex_osr_data ex_in_val));
+    isr_in_data_w.(l)   <== mux2 bit_isr_shift bit_isr_data (mux2 wake replay_val (mux2 (lane_issue &: ex_out_isr) out_raw ex_in_val));
     osr_cnt_w.(l)       <== mux2 ser_osr_shift (of_int ~width:5 1) (mux2 wake_osr_shift park_cnt.(l).value ex_cnt.value);
     isr_cnt_w.(l)       <== mux2 bit_isr_shift (of_int ~width:5 1) (mux2 wake park_cnt.(l).value ex_cnt.value);
 

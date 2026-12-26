@@ -1,0 +1,79 @@
+// USB Full-Speed 12.000 Mbps — differential NRZI + 6-ones stuffing + DPLL
+// + on-chip DATA0 framing (SYNC+PID) + hardware USB CRC-16 + SE0 EOP
+// SERDIV = 5 clocks/bit @ 60 MHz = exact 12.000 Mbps (8x faster than USB LS)
+// TX: D+=uo[2], D-=uo[3]  |  RX: D+=ui[3], D-=ui[4]
+.const DIV 5
+.const POLY 0xA001          // USB CRC-16 reflected polynomial
+.const RES  0xB001          // Expected USB CRC-16 residue over (payload || ~CRC)
+.const SYNC_PID 0xC380      // SYNC (0x80) then DATA0 PID (0xC3), LSB-first
+.pin DP = uo[2], DM = uo[3], RX_DP = ui[3]
+
+.lane 0 // TX: build [SYNC_PID, payload, ~CRC16] and stream with 6-ones stuffing
+    .pincfg out=DP set=DP,DM
+    set pins, {DM=0, DP=1}  // idle J state: D+=1, D-=0
+    .set SERDIV = DIV
+    .lccfg stuff_len=6 diff stream
+    .linecode nrzi
+    .set POLYL = POLY
+    .set POLYH = 0
+    stuff.rst
+    crc.rst
+    pull                    // load 16-bit payload
+    mov R1, OSR
+    crc.reg R1, 16          // compute hardware USB CRC-16 over payload
+    mov.inv R2, CRCL        // USB FCS = inverted CRC-16
+    ldi R0, SYNC_PID
+    mov ISR, R0
+    push.to(0)              // queue SYNC + DATA0 PID
+    mov ISR, R1
+    push.to(0)              // queue payload
+    mov ISR, R2
+    push.to(0)              // queue FCS
+    out null, 16            // empty OSR so autopull begins at SYNC_PID
+    wait evt 1              // wait until RX is armed
+    sig 0                   // launch RX
+    out.ser.autopull pins, 16 // 0-gap differential NRZI + 6-ones stuffing
+    wait ser
+    nop [10]
+    set pins, {DM=0, DP=0} [4] // SE0 EOP: D+=0, D-=0 (20 clks)
+    set pins, {DM=0, DP=1}  // return to idle J
+    halt
+
+.lane 1 // RX: DPLL + destuff + auto USB CRC-16 + SE0 EOP detect
+    .pincfg in=RX_DP
+    .set SERDIV = DIV
+    .lccfg stuff_len=6 dpll stream crc_auto
+    .linecode nrzi
+    .set POLYL = POLY
+    ldi R0, 0
+    mov POLYH, R0
+    mov CRCCHKH, R0
+    .set CRCCHKL = RES
+    stuff.rst
+    cdr.rst
+    crc.rst
+    sig 1                   // tell TX we are ready
+    wait evt 0              // start aligned with TX (0 nop centers bit 0 in 5-clk window)
+    in.ser.autopush pins, 16 // continuous destuffer + auto CRC-16
+wait_hdr:
+    mov R0, STATUS
+    shr R0, R0, 12          // RX_LVL sits in STATUS[15:12]
+    cmp R0, 1
+    jmp.c wait_hdr          // wait until SYNC_PID is pushed
+    crc.rst                 // start CRC-16 cleanly on payload (excl. SYNC_PID)
+wait_rx3:
+    mov R0, STATUS
+    shr R0, R0, 12
+    cmp R0, 3
+    jmp.c wait_rx3          // wait until SYNC_PID, payload, and FCS arrive
+    cdr.rst                 // stop streaming mode
+    nop                     // let final crc_auto update settle
+    crc.chk                 // verify USB CRC-16 residue == 0xB001
+    mov R0, STATUS
+    mov ISR, R0
+    push                    // report STATUS (bit 5 = CRCOK)
+    wait pin2 both_low      // detect SE0 end-of-packet (D+=0, D-=0)
+    ldi R0, 0x005E          // marker confirming SE0 seen
+    mov ISR, R0
+    push
+    halt

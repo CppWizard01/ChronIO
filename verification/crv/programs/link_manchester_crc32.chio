@@ -1,0 +1,49 @@
+// CRV Profile 4: Manchester 2-phase stream + hardware auto CRC-32 loopback
+.const DIV 4
+.const N_FRAME 6
+.const POLY_LO 0x8320
+.const POLY_HI 0xEDB8
+.const RES_LO 0x20E3
+.const RES_HI 0xDEBB
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=0}
+    .set SERDIV = DIV
+    .lccfg two_phase crc32 stream crc_auto
+    .linecode manchester
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+    crc.rst
+    wait evt 1
+    sig 0
+    out.ser.autopull pins, 16
+    wait ser
+    halt
+
+.lane 1
+    .pincfg in=RX
+    .set SERDIV = DIV
+    .lccfg two_phase crc32 stream crc_auto
+    .linecode manchester
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+    .set CRCCHKL = RES_LO
+    .set CRCCHKH = RES_HI
+    crc.rst
+    sig 1
+    wait evt 0
+    in.ser.autopush pins, 16
+wait_rx:
+    mov R0, STATUS
+    shr R0, R0, 12
+    cmp R0, N_FRAME
+    jmp.c wait_rx
+    cdr.rst
+    nop
+    crc.chk
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

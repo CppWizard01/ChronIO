@@ -1,0 +1,41 @@
+{
+  "extensionVersion": "1.6.1",
+  "fileName": "c:\\Users\\sdhai\\Desktop\\ChronIO\\verification\\directed\\waves\\uart_115200.vcd",
+  "markerTime": 139335674,
+  "altMarkerTime": null,
+  "displayTimeUnit": "µs",
+  "selectedSignal": {
+    "name": "tt_um_chronio.uo_out",
+    "msb": 7,
+    "lsb": 0
+  },
+  "zoomRatio": 0.00001812170514320017,
+  "scrollLeft": 149765156,
+  "defaultPixelTime": 1000000,
+  "displayedSignals": [
+    {
+      "dataType": "custom-variable",
+      "source": [
+        {
+          "name": "uo_out",
+          "scopePath": [
+            "tt_um_chronio"
+          ],
+          "netlistId": 13,
+          "signalId": 14,
+          "signalWidth": 8,
+          "msb": 2,
+          "lsb": 2
+        }
+      ],
+      "numberFormat": "binary",
+      "colorIndex": 0,
+      "rowHeight": 1,
+      "verticalScale": 1,
+      "nameType": "custom",
+      "customName": "TX",
+      "renderType": "binary",
+      "valueLinkEnable": false
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+// CAN 1.000 Mbps NRZ frame with 5-same-bit stuffing + 16-bit hardware CRC
+// SERDIV = 60 clocks/bit @ 60 MHz = 1.000 Mbps
+.const DIV 60
+.const POLY 0x4599
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0 // TX: compute CRC-16 on-chip, then stream payload + CRC with 0 gap
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle recessive (HIGH)
+    .set SERDIV = DIV
+    .lccfg stuff_len=5 stuff_same stream
+    .set POLYL = POLY
+    .set POLYH = 0
+    stuff.rst
+    crc.rst
+    pull                    // load 16-bit payload
+    mov R1, OSR
+    crc.reg R1, 16          // compute CRC-16 over payload
+    mov ISR, R1
+    push.to(0)              // queue payload into own TX FIFO
+    out null, 16            // mark OSR empty so autopull starts at payload
+    mov R2, CRCL
+    mov ISR, R2
+    push.to(0)              // queue computed CRC into own TX FIFO
+    wait evt 1              // wait until RX lane is armed
+    sig 0                   // launch RX lane
+    out.ser.autopull pins, 16 // 0-gap continuous CAN frame with 5-same stuffing
+    wait ser
+    nop [15]
+    set pins, {TX=1}        // return to idle recessive
+    halt
+
+.lane 1 // RX: stream-destuff payload + CRC with crc_auto (residue == 0x0000)
+    .pincfg in=RX
+    .set SERDIV = DIV
+    .lccfg stuff_len=5 stuff_same stream crc_auto
+    .set POLYL = POLY
+    ldi R0, 0
+    mov POLYH, R0
+    mov CRCCHKL, R0
+    mov CRCCHKH, R0
+    stuff.rst
+    crc.rst
+    sig 1                   // tell TX we are ready
+    wait evt 0              // start aligned with TX
+    in.ser.autopush pins, 16 // 0-gap continuous RX destuffer + auto CRC-16
+wait_rx2:
+    mov R0, STATUS
+    shr R0, R0, 12          // RX_LVL sits in STATUS[15:12]
+    cmp R0, 2
+    jmp.c wait_rx2          // wait until payload + CRC are both pushed
+    cdr.rst                 // cleanly stop streaming mode
+    nop                     // let final crc_auto 8-step update settle
+    crc.chk                 // CRC(payload || CRC) must equal 0x0000
+    mov R3, STATUS
+    mov ISR, R3
+    push                    // report STATUS (bit 5 = CRCOK)
+    halt

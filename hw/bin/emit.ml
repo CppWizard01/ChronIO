@@ -21,6 +21,75 @@ let emit_host_spi () =
   let module C = Circuit.With_interface (Host_spi.I) (Host_spi.O) in
   Rtl.print Verilog (C.create_exn ~name:"chronio_host_spi" Host_spi.create)
 
+let emit_fifo () =
+  let module C = Circuit.With_interface (Fifo.I) (Fifo.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_fifo" (Fifo.create ~depth:8))
+
+let emit_timebase_global () =
+  let open Signal in
+  let i : _ Timebase.Global.I.t = {
+    clk          = input "clk" 1;
+    rst          = input "rst" 1;
+    evt_set      = input "evt_set" 1;
+    evt_clr      = input "evt_clr" 1;
+    evt_clr_mask = input "evt_clr_mask" 8;
+    evt_idx      = input "evt_idx" 3;
+    evt_we       = input "evt_we" 1;
+    evt_din      = input "evt_din" 8;
+  } in
+  let o = Timebase.Global.create i in
+  Rtl.print Verilog (Circuit.create_exn ~name:"chronio_timebase_global" [
+    output "time_val" o.time;
+    output "evt" o.evt;
+  ])
+
+let emit_timebase_port () =
+  let open Signal in
+  let i : _ Timebase.Port.I.t = {
+    clk         = input "clk" 1;
+    rst         = input "rst" 1;
+    time        = input "time_val" 16;
+    req         = input "req" 1;
+    req_blk     = input "req_blk" 1;
+    req_dir     = input "req_dir" 1;
+    req_mask    = input "req_mask" 16;
+    req_val     = input "req_val" 16;
+    tcmp_we     = input "tcmp_we" 1;
+    tcmp_din    = input "tcmp_din" 16;
+    sync_en     = input "sync_en" 1;
+    sync_offset = input "sync_offset" 15;
+    sync_tcmp   = input "sync_tcmp" 1;
+    tstamp_we   = input "tstamp_we" 1;
+    tper_we     = input "tper_we" 1;
+    tper_din    = input "tper_din" 16;
+  } in
+  let o = Timebase.Port.create i in
+  Rtl.print Verilog (Circuit.create_exn ~name:"chronio_timebase_port" [
+    output "tcmp"    o.tcmp;
+    output "tper"    o.tper;
+    output "tstamp"  o.tstamp;
+    output "at_due"  o.at_due;
+    output "at_late" o.at_late;
+    output "at_busy" o.at_busy;
+    output "at_fire" o.at_fire;
+    output "at_wake" o.at_wake;
+    output "at_dir"  o.at_dir;
+    output "at_mask" o.at_mask;
+    output "at_val"  o.at_val;
+  ])
+
+let emit_shift () =
+  let module C = Circuit.With_interface (Shift.I) (Shift.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_shift" Shift.create)
+
+let emit_wait () =
+  let module C = Circuit.With_interface (Wait.I) (Wait.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_wait" Wait.create)
+
+let emit_line_codec () =
+  let module C = Circuit.With_interface (Line_codec.I) (Line_codec.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_line_codec" Line_codec.create)
+
 let emit_top () =
   let module C = Circuit.With_interface (Tt_um_chronio.I) (Tt_um_chronio.O) in
   Stdio.print_endline "`default_nettype none";
@@ -41,6 +110,14 @@ let () =
   | "jump" -> emit_jump ()
   | "crc" -> emit_crc ()
   | "host_spi" -> emit_host_spi ()
+  | "fifo" -> emit_fifo ()
+  | "timebase_global" -> emit_timebase_global ()
+  | "timebase_port" -> emit_timebase_port ()
+  | "shift" -> emit_shift ()
+  | "wait" -> emit_wait ()
+  | "line_codec" -> emit_line_codec ()
   | other ->
-    Printf.eprintf "Unknown target: %s (expected: top | alu | decode | jump | crc | host_spi)\n" other;
+    Printf.eprintf
+      "Unknown target: %s (expected: top | alu | decode | jump | crc | host_spi | fifo | timebase_global | timebase_port | shift | wait | line_codec)\n"
+      other;
     exit 1

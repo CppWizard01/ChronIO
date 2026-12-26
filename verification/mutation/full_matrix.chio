@@ -1,0 +1,694 @@
+// Synthetic hardware stress test targeting the 6 RTL gaps from mutation testing:
+//   1. Reversed Link Co-Processor loopback (L1 TX -> L0 RX): 4-state Miller,
+//      DPLL + upper SERDIV, NRZ + stuff_len=5 stuff_same, and wait sync8
+//   2. Timestamp capture (in tstamp, 16 + mov Rd, TSTAMP) on all 4 lanes
+//   3. Full SFR write + MOV Rd, SFR readback on all 4 lanes
+//   4. uio[7:0] push-pull + open-drain + out/set/side_base rotator sweeps (L0/L1/L3)
+//   5. xchg.at parked replay with [delay] + side(...) and 16-way ext_clk pin mux
+//   6. Per-lane repeat (LOOP), wait.tmo, wait pin2 symmetry across all 4 lanes
+//
+// NOTE: This is a synthetic RTL stress test (not a real-world protocol).
+// Testbench pre-ticks TIME >= 0x8000, wires uo[3] -> ui[4], holds ui[6:7]=0,
+// and pulls up open-drain uio[7:0].
+
+.pin L1TX = uo[3], L0RX = ui[4], S0 = uo[6], S1 = uo[7], S2 = uo[4], S3 = uo[5], U2 = uio[2], U6 = uio[6]
+
+// ==================== LANE 0 ====================
+.lane 0
+    // 1. Full SFR write + readback (all core + link SFRs)
+    ldi R7, 0xA55A
+    mov TPER, R7
+    mov R0, TPER
+    ldi R7, 0x5AA5
+    mov TCMP, R7
+    mov R4, TCMP
+    xor R0, R0, R4
+    ldi R7, 0x1234
+    mov TMO, R7
+    mov R4, TMO
+    xor R0, R0, R4
+    ldi R7, 0x05A5
+    mov PINCFG0, R7
+    mov R4, PINCFG0
+    xor R0, R0, R4
+    ldi R7, 0x03C9
+    mov PINCFG1, R7
+    mov R4, PINCFG1
+    xor R0, R0, R4
+    ldi R7, 0x55AA
+    mov PINDIRS, R7
+    mov R4, PINDIRS
+    xor R0, R0, R4
+    ldi R7, 0
+    mov PINDIRS, R7
+    ldi R7, 0x9E37
+    mov OSR, R7
+    mov R4, OSR
+    xor R0, R0, R4
+    ldi R7, 0x73E9
+    mov ISR, R7
+    mov R4, ISR
+    xor R0, R0, R4
+    mov R4, LANEID
+    xor R0, R0, R4
+    // Link SFRs (including upper SERDIV bits)
+    ldi R7, 0x8320
+    mov POLYL, R7
+    mov R4, POLYL
+    xor R0, R0, R4
+    ldi R7, 0xEDB8
+    mov POLYH, R7
+    mov R4, POLYH
+    xor R0, R0, R4
+    ldi R7, 0x0180
+    mov SERDIV, R7
+    mov R4, SERDIV
+    xor R0, R0, R4
+    ldi R7, 0x001B
+    mov SERCFG, R7
+    mov R4, SERCFG
+    xor R0, R0, R4
+    ldi R7, 0x03FF
+    mov LCCFG, R7
+    mov R4, LCCFG
+    xor R0, R0, R4
+    ldi R7, 0x20E3
+    mov CRCCHKL, R7
+    mov R4, CRCCHKL
+    xor R0, R0, R4
+    ldi R7, 0xDEBB
+    mov CRCCHKH, R7
+    mov R4, CRCCHKH
+    xor R0, R0, R4
+    // Clear LCCFG/SERCFG back to safe defaults
+    ldi R7, 0
+    mov LCCFG, R7
+    mov SERCFG, R7
+
+    // 2. TSTAMP capture (in tstamp, 16 + mov Rd, TSTAMP) + sync 32 delta check
+    ldi R7, 32
+    mov TPER, R7
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R1, ISR
+    mov R4, TSTAMP
+    xor R4, R4, R1
+    xor R0, R0, R4
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R5, ISR
+    sub R3, R5, R1
+    cmp R3, 24
+    jmp.nc l0_ts_ok
+    ldi R0, 0xDEAD
+l0_ts_ok:
+
+    // 3. repeat (LOOP) + wait.tmo + wait pin2 + xchg.at with [delay] + side
+    repeat 3 {
+        add R0, R0, 3
+    }
+    ldi R7, 16
+    mov TMO, R7
+    wait.tmo high pin(7)
+    jmp.t l0_tmo
+    ldi R0, 0xDEAD
+l0_tmo:
+    .pincfg in=ui[6] out=uo[2] set=uo[2] side=uo[6] side_opt reg=R7
+    wait pin2 both_low
+    ldi R7, 0x000A
+    mov OSR, R7
+    ldi R7, 0
+    mov ISR, R7
+    ldi R7, 24
+    mov TPER, R7
+    sync 32
+    xchg.at 4 [2] side(S0=1)
+    wait time
+    mov R4, ISR
+    xor R0, R0, R4
+
+    // 4. Reversed Link Co-Processor RX: 4-state Miller from L1 TX (uo[3] -> ui[4])
+    .pincfg in=L0RX reg=R7
+    ldi R7, 0
+    mov ISR, R7
+    ldi R7, 8
+    mov SERDIV, R7
+    .lccfg two_phase dpll stream reg=R7
+    .linecode miller
+    cdr.rst
+    sig 1
+    wait evt 0
+    nop
+    in.ser.autopush pins, 16
+l0_mrx:
+    mov R4, STATUS
+    shr R4, R4, 12
+    cmp R4, 2
+    jmp.c l0_mrx
+    cdr.rst
+
+    // 5. Reversed Link Co-Processor RX: NRZ + stuff_len=5 stuff_same from L1
+    ldi R7, 0
+    mov ISR, R7
+    ldi R7, 16
+    mov SERDIV, R7
+    .lccfg dpll stuff_len=5 stuff_same stream reg=R7
+    .linecode nrz
+    stuff.rst
+    cdr.rst
+    sig 3
+    wait evt 2
+    nop
+    in.ser.autopush pins, 16
+l0_srx:
+    mov R4, STATUS
+    shr R4, R4, 12
+    cmp R4, 3
+    jmp.c l0_srx
+    cdr.rst
+
+    // 6. wait sync8 on L0 (receiving 0xA5 pattern shifted by L1)
+    ldi R7, 4
+    mov SERDIV, R7
+    .lccfg stream reg=R7
+    .linecode nrz
+    cdr.rst
+    sig 1
+    wait evt 0
+    wait.tmo sync8 0xA5
+    jmp.t l0_s8_bad
+    add R0, R0, 0x11
+    jmp l0_s8_ok
+l0_s8_bad:
+    xor R0, R0, 0x22
+l0_s8_ok:
+    cdr.rst
+
+    // 7. L0 uio[7:0] push-pull + open-drain + rotator sweep (out/set/side_base)
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    ldi R7, 0xFF00
+    mov PINS, R7
+    ldi R7, 0xAA00
+    mov PINS, R7
+    ldi R7, 0x5500
+    mov PINS, R7
+    ldi R7, 0x0000
+    mov PINS, R7
+    ldi R7, 0xFF00
+    mov PINDIRS, R7
+    ldi R7, 0x5500
+    mov PINS, R7
+    ldi R7, 0xFF00
+    mov PINS, R7
+    .pincfg in=ui[7] out=uio[0] set=uio[4] side=uio[2] out_cnt=4 set_cnt=4 side_opt reg=R7
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    out pins, 4
+    set pins, 0x0A side(U2=1)
+    .pincfg in=ui[7] out=uio[4] set=uio[0] side=uio[6] out_cnt=4 set_cnt=4 side_opt reg=R7
+    out pins, 4
+    set pins, 0x05 side(U6=1)
+    ldi R7, 0
+    mov PINDIRS, R7
+    sig 5
+
+    // 8. 16-way ext_clk pin-mux sweep across uio[0..7] (clk_pin = 8..15)
+    // Wait until L3 finishes its uio sweep (evt 7), then signal L2 (evt 4)
+    wait evt 7
+    .pincfg in=ui[7] reg=R7
+    ldi R7, 0x0800
+    mov SERCFG, R7
+    sig 4
+    .sercfg ext_clk clk_pin=8 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=9 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=10 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=11 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=12 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=13 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=14 reg=R7
+    in.ser pins, 1
+    .sercfg ext_clk clk_pin=15 reg=R7
+    in.ser pins, 1
+    ldi R7, 0
+    mov SERCFG, R7
+    add R0, R0, 0x33
+
+    // Push [checksum, tstamp_raw, late_bit] (after 2 miller + 1 stuff already in RX FIFO = 6 total)
+    mov ISR, R0
+    push
+    mov ISR, R5
+    push
+    mov R4, STATUS
+    and R4, R4, 0x0008
+    mov ISR, R4
+    push
+    halt
+
+// ==================== LANE 1 ====================
+.lane 1
+    // 1. Full SFR write + readback (all core + link SFRs)
+    ldi R7, 0x5AA5
+    mov TPER, R7
+    mov R0, TPER
+    ldi R7, 0xA55A
+    mov TCMP, R7
+    mov R4, TCMP
+    xor R0, R0, R4
+    ldi R7, 0x4321
+    mov TMO, R7
+    mov R4, TMO
+    xor R0, R0, R4
+    ldi R7, 0x0C3C
+    mov PINCFG0, R7
+    mov R4, PINCFG0
+    xor R0, R0, R4
+    ldi R7, 0x02A5
+    mov PINCFG1, R7
+    mov R4, PINCFG1
+    xor R0, R0, R4
+    ldi R7, 0xAA55
+    mov PINDIRS, R7
+    mov R4, PINDIRS
+    xor R0, R0, R4
+    ldi R7, 0
+    mov PINDIRS, R7
+    ldi R7, 0x3C96
+    mov OSR, R7
+    mov R4, OSR
+    xor R0, R0, R4
+    ldi R7, 0xC65A
+    mov ISR, R7
+    mov R4, ISR
+    xor R0, R0, R4
+    mov R4, LANEID
+    xor R0, R0, R4
+    // Link SFRs
+    ldi R7, 0xA001
+    mov POLYL, R7
+    mov R4, POLYL
+    xor R0, R0, R4
+    ldi R7, 0x1234
+    mov POLYH, R7
+    mov R4, POLYH
+    xor R0, R0, R4
+    ldi R7, 0x02A0
+    mov SERDIV, R7
+    mov R4, SERDIV
+    xor R0, R0, R4
+    ldi R7, 0x0015
+    mov SERCFG, R7
+    mov R4, SERCFG
+    xor R0, R0, R4
+    ldi R7, 0x02AA
+    mov LCCFG, R7
+    mov R4, LCCFG
+    xor R0, R0, R4
+    ldi R7, 0xBEEF
+    mov CRCCHKL, R7
+    mov R4, CRCCHKL
+    xor R0, R0, R4
+    ldi R7, 0xCAFE
+    mov CRCCHKH, R7
+    mov R4, CRCCHKH
+    xor R0, R0, R4
+    ldi R7, 0
+    mov LCCFG, R7
+    mov SERCFG, R7
+
+    // 2. TSTAMP capture + sync 32 delta check
+    ldi R7, 32
+    mov TPER, R7
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R1, ISR
+    mov R4, TSTAMP
+    xor R4, R4, R1
+    xor R0, R0, R4
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R5, ISR
+    sub R3, R5, R1
+    cmp R3, 24
+    jmp.nc l1_ts_ok
+    ldi R0, 0xDEAD
+l1_ts_ok:
+
+    // 3. repeat (LOOP) + wait.tmo + wait pin2 + xchg.at with [delay] + side
+    repeat 3 {
+        add R0, R0, 5
+    }
+    ldi R7, 16
+    mov TMO, R7
+    wait.tmo high pin(7)
+    jmp.t l1_tmo
+    ldi R0, 0xDEAD
+l1_tmo:
+    .pincfg in=ui[6] out=uo[3] set=uo[3] side=uo[7] side_opt reg=R7
+    wait pin2 both_low
+    ldi R7, 0x0005
+    mov OSR, R7
+    ldi R7, 0
+    mov ISR, R7
+    ldi R7, 24
+    mov TPER, R7
+    sync 32
+    xchg.at 4 [2] side(S1=1)
+    wait time
+    mov R4, ISR
+    xor R0, R0, R4
+
+    // 4. Reversed Link Co-Processor TX: 4-state Miller (2 words from L1 TX FIFO)
+    out null, 16
+    .pincfg out=L1TX set=L1TX reg=R7
+    set pins, {L1TX=0}
+    ldi R7, 8
+    mov SERDIV, R7
+    .lccfg two_phase stream reg=R7
+    .linecode miller
+    wait evt 1
+    sig 0
+    out.ser.autopull pins, 16
+    wait ser
+    nop [16]
+
+    // 5. Reversed Link Co-Processor TX: NRZ + stuff_len=5 stuff_same (0xFC1F)
+    set pins, {L1TX=1}
+    ldi R7, 16
+    mov SERDIV, R7
+    .lccfg stuff_len=5 stuff_same stream reg=R7
+    .linecode nrz
+    stuff.rst
+    ldi R7, 0xFC1F
+    mov OSR, R7
+    wait evt 3
+    sig 2
+    out.ser pins, 16
+    wait ser
+    nop [8]
+    set pins, {L1TX=1}
+
+    // 6. Send 0xA5 pattern for L0 wait sync8
+    ldi R7, 4
+    mov SERDIV, R7
+    .lccfg stream reg=R7
+    .linecode nrz
+    ldi R7, 0x00A5
+    mov OSR, R7
+    wait evt 1
+    sig 0
+    out.ser pins, 8
+    wait ser
+
+    // 7. L1 uio[7:0] push-pull + open-drain + rotator sweep (after L0 evt 5)
+    wait evt 5
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    ldi R7, 0xFF00
+    mov PINS, R7
+    ldi R7, 0x5500
+    mov PINS, R7
+    ldi R7, 0xAA00
+    mov PINS, R7
+    ldi R7, 0x0000
+    mov PINS, R7
+    ldi R7, 0xFF00
+    mov PINDIRS, R7
+    ldi R7, 0xAA00
+    mov PINS, R7
+    ldi R7, 0xFF00
+    mov PINS, R7
+    .pincfg in=ui[7] out=uio[0] set=uio[4] side=uio[2] out_cnt=4 set_cnt=4 side_opt reg=R7
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    out pins, 4
+    set pins, 0x05 side(U2=1)
+    .pincfg in=ui[7] out=uio[4] set=uio[0] side=uio[6] out_cnt=4 set_cnt=4 side_opt reg=R7
+    out pins, 4
+    set pins, 0x0A side(U6=1)
+    ldi R7, 0
+    mov PINDIRS, R7
+    sig 6
+
+    mov ISR, R0
+    push
+    mov ISR, R5
+    push
+    mov R4, STATUS
+    and R4, R4, 0x0008
+    mov ISR, R4
+    push
+    halt
+
+// ==================== LANE 2 ====================
+.lane 2
+    // 1. Core SFR write + readback (and confirm link SFRs read 0 on non-link lane)
+    ldi R7, 0x1357
+    mov TPER, R7
+    mov R0, TPER
+    ldi R7, 0x2468
+    mov TCMP, R7
+    mov R4, TCMP
+    xor R0, R0, R4
+    ldi R7, 0x369C
+    mov TMO, R7
+    mov R4, TMO
+    xor R0, R0, R4
+    ldi R7, 0x0F0F
+    mov PINCFG0, R7
+    mov R4, PINCFG0
+    xor R0, R0, R4
+    ldi R7, 0x00F0
+    mov PINCFG1, R7
+    mov R4, PINCFG1
+    xor R0, R0, R4
+    ldi R7, 0xC33C
+    mov PINDIRS, R7
+    mov R4, PINDIRS
+    xor R0, R0, R4
+    ldi R7, 0
+    mov PINDIRS, R7
+    ldi R7, 0x6996
+    mov OSR, R7
+    mov R4, OSR
+    xor R0, R0, R4
+    ldi R7, 0x9669
+    mov ISR, R7
+    mov R4, ISR
+    xor R0, R0, R4
+    mov R4, LANEID
+    xor R0, R0, R4
+    mov R4, POLYL
+    xor R0, R0, R4
+    mov R4, SERDIV
+    xor R0, R0, R4
+    mov R4, LCCFG
+    xor R0, R0, R4
+
+    // 2. TSTAMP capture + sync 32 delta check
+    ldi R7, 32
+    mov TPER, R7
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R1, ISR
+    mov R4, TSTAMP
+    xor R4, R4, R1
+    xor R0, R0, R4
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R5, ISR
+    sub R3, R5, R1
+    cmp R3, 24
+    jmp.nc l2_ts_ok
+    ldi R0, 0xDEAD
+l2_ts_ok:
+
+    // 3. repeat (LOOP) + wait.tmo + wait pin2 + xchg.at with [delay] + side
+    repeat 3 {
+        add R0, R0, 7
+    }
+    ldi R7, 16
+    mov TMO, R7
+    wait.tmo high pin(7)
+    jmp.t l2_tmo
+    ldi R0, 0xDEAD
+l2_tmo:
+    .pincfg in=ui[6] out=uo[4] set=uo[4] side=uo[4] side_opt reg=R7
+    wait pin2 both_low
+    ldi R7, 0x000C
+    mov OSR, R7
+    ldi R7, 0
+    mov ISR, R7
+    ldi R7, 24
+    mov TPER, R7
+    sync 32
+    xchg.at 4 [2] side(S2=1)
+    wait time
+    mov R4, ISR
+    xor R0, R0, R4
+
+    // 4. Toggle uio[7:0] clock pulses for L0's 16-way ext_clk sweep
+    wait evt 4
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    repeat 16 {
+        ldi R7, 0xFF00
+        mov PINS, R7
+        nop [4]
+        ldi R7, 0x0000
+        mov PINS, R7
+        nop [4]
+    }
+    ldi R7, 0
+    mov PINDIRS, R7
+
+    mov ISR, R0
+    push
+    mov ISR, R5
+    push
+    mov R4, STATUS
+    and R4, R4, 0x0008
+    mov ISR, R4
+    push
+    halt
+
+// ==================== LANE 3 ====================
+.lane 3
+    // 1. Core SFR write + readback (and confirm link SFRs read 0 on non-link lane)
+    ldi R7, 0x2468
+    mov TPER, R7
+    mov R0, TPER
+    ldi R7, 0x1357
+    mov TCMP, R7
+    mov R4, TCMP
+    xor R0, R0, R4
+    ldi R7, 0x69C3
+    mov TMO, R7
+    mov R4, TMO
+    xor R0, R0, R4
+    ldi R7, 0x055A
+    mov PINCFG0, R7
+    mov R4, PINCFG0
+    xor R0, R0, R4
+    ldi R7, 0x01AA
+    mov PINCFG1, R7
+    mov R4, PINCFG1
+    xor R0, R0, R4
+    ldi R7, 0x3CC3
+    mov PINDIRS, R7
+    mov R4, PINDIRS
+    xor R0, R0, R4
+    ldi R7, 0
+    mov PINDIRS, R7
+    ldi R7, 0xF00F
+    mov OSR, R7
+    mov R4, OSR
+    xor R0, R0, R4
+    ldi R7, 0x0FF0
+    mov ISR, R7
+    mov R4, ISR
+    xor R0, R0, R4
+    mov R4, LANEID
+    xor R0, R0, R4
+    mov R4, POLYL
+    xor R0, R0, R4
+    mov R4, SERDIV
+    xor R0, R0, R4
+    mov R4, LCCFG
+    xor R0, R0, R4
+
+    // 2. TSTAMP capture + sync 32 delta check
+    ldi R7, 32
+    mov TPER, R7
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R1, ISR
+    mov R4, TSTAMP
+    xor R4, R4, R1
+    xor R0, R0, R4
+    sync 32
+    wait time
+    in tstamp, 16
+    mov R5, ISR
+    sub R3, R5, R1
+    cmp R3, 24
+    jmp.nc l3_ts_ok
+    ldi R0, 0xDEAD
+l3_ts_ok:
+
+    // 3. repeat (LOOP) + wait.tmo + wait pin2 + xchg.at with [delay] + side
+    repeat 3 {
+        add R0, R0, 11
+    }
+    ldi R7, 16
+    mov TMO, R7
+    wait.tmo high pin(7)
+    jmp.t l3_tmo
+    ldi R0, 0xDEAD
+l3_tmo:
+    .pincfg in=ui[6] out=uo[5] set=uo[5] side=uo[5] side_opt reg=R7
+    wait pin2 both_low
+    ldi R7, 0x0003
+    mov OSR, R7
+    ldi R7, 0
+    mov ISR, R7
+    ldi R7, 24
+    mov TPER, R7
+    sync 32
+    xchg.at 4 [2] side(S3=1)
+    wait time
+    mov R4, ISR
+    xor R0, R0, R4
+
+    // 4. L3 uio[7:0] push-pull + open-drain + rotator sweep (after L1 evt 6)
+    wait evt 6
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    ldi R7, 0xFF00
+    mov PINS, R7
+    ldi R7, 0xAA00
+    mov PINS, R7
+    ldi R7, 0x5500
+    mov PINS, R7
+    ldi R7, 0x0000
+    mov PINS, R7
+    ldi R7, 0xFF00
+    mov PINDIRS, R7
+    ldi R7, 0x5500
+    mov PINS, R7
+    ldi R7, 0xFF00
+    mov PINS, R7
+    .pincfg in=ui[7] out=uio[0] set=uio[4] side=uio[2] out_cnt=4 set_cnt=4 side_opt reg=R7
+    ldi R7, 0x00FF
+    mov PINDIRS, R7
+    out pins, 4
+    set pins, 0x0C side(U2=1)
+    .pincfg in=ui[7] out=uio[4] set=uio[0] side=uio[6] out_cnt=4 set_cnt=4 side_opt reg=R7
+    out pins, 4
+    set pins, 0x03 side(U6=1)
+    ldi R7, 0
+    mov PINDIRS, R7
+    sig 7
+
+    mov ISR, R0
+    push
+    mov ISR, R5
+    push
+    mov R4, STATUS
+    and R4, R4, 0x0008
+    mov ISR, R4
+    push
+    halt

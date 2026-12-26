@@ -1,0 +1,53 @@
+// PS/2 Keyboard Host Receiver — decodes 11-bit frames with odd parity check
+// Output word: bit 8 = frame valid (start=0, stop=1, odd parity OK), bits [7:0] = scan code
+.pin PS2_DATA = ui[3], PS2_CLK = ui[4]
+
+.lane 0
+    .pincfg in=PS2_DATA
+
+loop:
+    // Start bit (must be 0)
+    wait fall pin(PS2_CLK)
+    in pins, 1
+    mov R1, ISR
+    shr R1, R1, 15
+    wait high pin(PS2_CLK)
+
+    // 8 data bits (LSB-first -> lands in ISR[15:8])
+    repeat 8 {
+        wait fall pin(PS2_CLK)
+        in pins, 1
+        wait high pin(PS2_CLK)
+    }
+    mov R2, ISR
+    shr R2, R2, 8
+
+    // Odd parity bit
+    wait fall pin(PS2_CLK)
+    in pins, 1
+    mov R3, ISR
+    shr R3, R3, 15
+    wait high pin(PS2_CLK)
+
+    // Stop bit (must be 1)
+    wait fall pin(PS2_CLK)
+    in pins, 1
+    mov R4, ISR
+    shr R4, R4, 15
+    wait high pin(PS2_CLK)
+
+    // Verify framing and odd parity: (par(data) ^ parity_bit) must equal 1
+    par R5, R2
+    xor R5, R5, R3
+    cmp R1, 0
+    jmp.nz push_frame
+    cmp R4, 1
+    jmp.nz push_frame
+    cmp R5, 1
+    jmp.nz push_frame
+    bset R2, R2, 8              // mark frame valid
+
+push_frame:
+    mov ISR, R2
+    push
+    jmp loop

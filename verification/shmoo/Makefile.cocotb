@@ -1,0 +1,21 @@
+ROOT          := $(abspath ../..)
+SIM           ?= verilator
+TOPLEVEL_LANG := verilog
+TOPLEVEL      := tt_um_chronio
+SIM_BUILD     := $(ROOT)/build/shmoo_cocotb
+
+VERILOG_SOURCES := \
+	$(ROOT)/src/sram_bb.v \
+	$(ROOT)/src/project.v \
+	$(ROOT)/test/sram_model/RM_IHPSG13_1P_1024x32_c2_bm_bist.v \
+	$(ROOT)/test/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+
+ifeq ($(SIM),verilator)
+EXTRA_ARGS += -Wno-fatal -Wno-DECLFILENAME -DFUNCTIONAL -DSIM
+else
+COMPILE_ARGS += -DFUNCTIONAL -DSIM
+endif
+
+export PYTHONPATH
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

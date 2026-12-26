@@ -1,0 +1,72 @@
+// Shmoo Plot 3: 4-Lane TCMP/LATE Isolation Stress Test (bit-exact 71 words)
+
+.lane 0 // uo_out[2]: 16-edge .AT burst, then report STATUS via RX FIFO
+    .pincfg out=2 out_cnt=1
+patch_tper:
+    ldi R0, 8                   // word 4: patched at runtime to TPER = 1..16
+    mov TPER, R0
+    ldi R0, 0x5555              // LSB-first 1,0,1,0,... -> 16 transitions from reset 0
+    mov OSR, R0
+    sync 24
+    repeat 16 {
+        out.at pins, 1
+    }
+    mov R0, STATUS              // capture LATE (bit 3) + flags
+    mov ISR, R0
+    push
+    halt
+
+.lane 1 // Two aggressor modes selected by host start PC (l1_at vs l1_ser)
+l1_at:
+    .pincfg out=3 out_cnt=1
+    ldi R0, 5
+    mov TPER, R0
+    ldi R0, 0x5555
+    mov OSR, R0
+    sync 24
+l1_at_loop:
+    mov OSR, R0
+    repeat 16 {
+        out.at pins, 1
+    }
+    jmp l1_at_loop
+
+l1_ser:
+    .pincfg out=3
+    ldi R0, 3
+    mov SERDIV, R0
+    .lccfg two_phase crc32 stream crc_auto
+    .linecode manchester
+    crc.rst
+    out.ser.autopull pins, 16
+l1_ser_spin:
+    jmp l1_ser_spin
+
+.lane 2 // uo_out[4]: .AT toggle + ALU + cross-lane PUSH(other=3)
+    .pincfg out=4 out_cnt=1
+    ldi R0, 7
+    mov TPER, R0
+    ldi R1, 0x5555
+    ldi R0, 0x1234
+    sync 24
+l2_loop:
+    mov OSR, R1
+    out.at pins, 1
+    add R0, R0, 1
+    mov ISR, R0
+    push.noblock.to(3)
+    jmp l2_loop
+
+.lane 3 // uo_out[5]: non-blocking PULL + ALU + .AT toggle
+    .pincfg out=5 out_cnt=1
+    ldi R0, 9
+    mov TPER, R0
+    ldi R1, 0x5555
+    sync 24
+l3_loop:
+    pull.noblock
+    mov R0, OSR
+    xor R0, R0, 0x55
+    mov OSR, R1
+    out.at pins, 1
+    jmp l3_loop

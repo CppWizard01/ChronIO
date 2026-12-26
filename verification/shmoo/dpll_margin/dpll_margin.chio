@@ -1,0 +1,16 @@
+// Shmoo Plot 2: NRZ+DPLL RX firmware (bit-exact 12 words)
+
+.const SERDIV_VAL 60
+.const RX_PIN 3
+
+.lane 0
+    .pincfg in=RX_PIN
+    ldi R0, SERDIV_VAL
+    mov SERDIV, R0
+    .lccfg dpll stream
+    stuff.rst
+    cdr.rst
+    wait fall pin(RX_PIN)
+    nop [4]                     // enter start bit cleanly
+    in.ser.autopush pins, 16
+    halt

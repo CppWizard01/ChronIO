@@ -1,0 +1,12 @@
+// CRV Profile 3: WAIT.TMO single-pin test (parameterized polarity and timeout limit)
+.const TMO_LIM 60
+.pin RX = ui[3]
+
+.lane 0
+    .set TMO = TMO_LIM
+    .set TPER = 40
+    wait.tmo rise pin(RX)
+    mov R0, STATUS
+    mov ISR, R0
+    push
+    halt

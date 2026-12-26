@@ -1,0 +1,65 @@
+{
+  "extensionVersion": "1.6.1",
+  "fileName": "c:\\Users\\sdhai\\Desktop\\ChronIO\\verification\\directed\\waves\\i2c_400khz.vcd",
+  "markerTime": 163954208,
+  "altMarkerTime": null,
+  "displayTimeUnit": "µs",
+  "selectedSignal": {
+    "name": "tt_um_chronio.uio_in",
+    "msb": 7,
+    "lsb": 0
+  },
+  "zoomRatio": 0.000054741570779278825,
+  "scrollLeft": 166073256,
+  "defaultPixelTime": 1000000,
+  "displayedSignals": [
+    {
+      "dataType": "custom-variable",
+      "source": [
+        {
+          "name": "uio_in",
+          "scopePath": [
+            "tt_um_chronio"
+          ],
+          "netlistId": 8,
+          "signalId": 9,
+          "signalWidth": 8,
+          "msb": 1,
+          "lsb": 1
+        }
+      ],
+      "numberFormat": "binary",
+      "colorIndex": 0,
+      "rowHeight": 1,
+      "verticalScale": 1,
+      "nameType": "custom",
+      "customName": "SCL",
+      "renderType": "binary",
+      "valueLinkEnable": false
+    },
+    {
+      "dataType": "custom-variable",
+      "source": [
+        {
+          "name": "uio_in",
+          "scopePath": [
+            "tt_um_chronio"
+          ],
+          "netlistId": 8,
+          "signalId": 9,
+          "signalWidth": 8,
+          "msb": 0,
+          "lsb": 0
+        }
+      ],
+      "numberFormat": "binary",
+      "colorIndex": 0,
+      "rowHeight": 1,
+      "verticalScale": 1,
+      "nameType": "custom",
+      "customName": "SDA",
+      "renderType": "binary",
+      "valueLinkEnable": false
+    }
+  ]
+}

@@ -1,0 +1,352 @@
+// ChronIO 4-Lane Polyphonic Attack-Decay Synth for Erik Satie's "Gymnopedie No. 1"
+// Run at CLK_HZ = 1.92 MHz (48 kHz * 40 clks/sample).
+//
+// Features (100% hardware-generated on frozen ChronIO silicon):
+//   - Per-cycle hardware Attack-Decay (AD) PWM envelope computed by ChronIO's ALU:
+//       Attack (while R6 != 0): t_hi += max(4, (peak_hi - t_hi) >> atk_shift)
+//                               clamps at peak_hi and clears R6 = 0 to enter Decay
+//       Decay  (while R6 == 0): t_hi -= max(1, t_hi >> dec_shift), floored at MIN_HI (48)
+//   - Exact constant period maintained every cycle: t_lo = period - t_hi
+//   - Lockstep 4-lane start via sig 0 / wait evt 0 keep + sync 128
+//   - Low-to-mid register (D2..A4) and soft AD swell turn raw pulse waves into warm chimes
+//
+// Command stream per lane (pulled from TX FIFO):
+//   0x0000                -> End of song (drive 0 and halt)
+//   (period, count)       -> TONE: bit 15 = 0, period in clks (200..27000), count wave cycles
+//   (0x8000|step, count)  -> REST: bit 15 = 1, step in clks (200..27000), count low phases
+//
+// Voice profiles:
+//   Lane 0 (V0, uo[2]): peak 50%,   atk >>2, dec >>8 - Warm Bass
+//   Lane 1 (V1, uo[3]): peak 50%,   atk >>3, dec >>9 - Lower Chord Pad
+//   Lane 2 (V2, uo[4]): peak 50%,   atk >>3, dec >>9 - Upper Chord Pad
+//   Lane 3 (V3, uo[5]): peak 37.5%, atk >>3, dec >>9 - Singing Melody
+
+.const MIN_HI 48
+.pin V0 = uo[2], V1 = uo[3], V2 = uo[4], V3 = uo[5]
+
+// ==================== LANE 0: BASS (PEAK 50%, ATK >>2, DEC >>8) ====================
+.lane 0
+    .pincfg set=V0
+    set pins, {V0=0}
+    sig 0                               // release Lanes 1..3 simultaneously
+    sync 128                            // anchor initial TCMP = TIME + 128 (margin for L3 setup)
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15                         // Z=1 if bit 15 == 0 (TONE), Z=0 if REST
+    jmp.nz do_rest
+    ldi R2, MIN_HI                      // start soft at MIN_HI (Attack phase)
+    sub R3, R0, R2                      // t_lo = period - t_hi
+    shr R6, R0, 1                       // R6 = peak_hi = 50% duty
+tone:
+    mov TPER, R2
+    set.at pins, {V0=1}                 // fires at T_rise -> TCMP <= T_rise + t_hi
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V0=0}                 // fires at T_fall -> TCMP <= T_rise + period
+    mov R4, TCMP                        // latch T_fall immediately before AD ALU ops
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    // Hardware AD envelope update
+    tst R6, R6
+    jmp.z do_decay
+    sub R5, R6, R2                      // Attack: step = max(4, (peak - t_hi) >> 2)
+    shr R5, R5, 2
+    cmp R5, 4                           // C=1 when R5 < 4
+    jmp.nc atk_ok
+    ldi R5, 4
+atk_ok:
+    add R2, R2, R5
+    cmp R2, R6                          // C=1 when R2 < R6
+    jmp.c env_upd
+    mov R2, R6                          // reach peak -> enter Decay phase
+    ldi R6, 0
+    jmp env_upd
+do_decay:
+    shr R5, R2, 8                       // Decay: step = max(1, t_hi >> 8)
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R5, R2, R5
+    cmp R5, MIN_HI                      // C=1 when R5 < MIN_HI
+    jmp.c env_done
+    mov R2, R5
+env_upd:
+    sub R3, R0, R2                      // keep exact constant period
+env_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V0=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V0=0}
+    halt
+
+// ==================== LANE 1: LOWER PAD (PEAK 50%, ATK >>3, DEC >>9) ====================
+.lane 1
+    .pincfg set=V1
+    set pins, {V1=0}
+    wait evt 0 keep                     // keep evt[0] set so Lanes 2 & 3 also wake
+    sync 128
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15
+    jmp.nz do_rest
+    ldi R2, MIN_HI
+    sub R3, R0, R2
+    shr R6, R0, 1                       // R6 = peak_hi = 50% duty
+tone:
+    mov TPER, R2
+    set.at pins, {V1=1}
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V1=0}
+    mov R4, TCMP
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    tst R6, R6
+    jmp.z do_decay
+    sub R5, R6, R2                      // Attack: step = max(4, (peak - t_hi) >> 3)
+    shr R5, R5, 3
+    cmp R5, 4
+    jmp.nc atk_ok
+    ldi R5, 4
+atk_ok:
+    add R2, R2, R5
+    cmp R2, R6
+    jmp.c env_upd
+    mov R2, R6
+    ldi R6, 0
+    jmp env_upd
+do_decay:
+    shr R5, R2, 9                       // Decay: step = max(1, t_hi >> 9)
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R5, R2, R5
+    cmp R5, MIN_HI
+    jmp.c env_done
+    mov R2, R5
+env_upd:
+    sub R3, R0, R2
+env_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V1=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V1=0}
+    halt
+
+// ==================== LANE 2: UPPER PAD (PEAK 50%, ATK >>3, DEC >>9) ====================
+.lane 2
+    .pincfg set=V2
+    set pins, {V2=0}
+    wait evt 0 keep
+    sync 128
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15
+    jmp.nz do_rest
+    ldi R2, MIN_HI
+    sub R3, R0, R2
+    shr R6, R0, 1                       // R6 = peak_hi = 50% duty
+tone:
+    mov TPER, R2
+    set.at pins, {V2=1}
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V2=0}
+    mov R4, TCMP
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    tst R6, R6
+    jmp.z do_decay
+    sub R5, R6, R2                      // Attack: step = max(4, (peak - t_hi) >> 3)
+    shr R5, R5, 3
+    cmp R5, 4
+    jmp.nc atk_ok
+    ldi R5, 4
+atk_ok:
+    add R2, R2, R5
+    cmp R2, R6
+    jmp.c env_upd
+    mov R2, R6
+    ldi R6, 0
+    jmp env_upd
+do_decay:
+    shr R5, R2, 9                       // Decay: step = max(1, t_hi >> 9)
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R5, R2, R5
+    cmp R5, MIN_HI
+    jmp.c env_done
+    mov R2, R5
+env_upd:
+    sub R3, R0, R2
+env_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V2=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V2=0}
+    halt
+
+// ==================== LANE 3: MELODY (PEAK 37.5%, ATK >>3, DEC >>9) ====================
+.lane 3
+    .pincfg set=V3
+    set pins, {V3=0}
+    wait evt 0 keep
+    sync 128
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15
+    jmp.nz do_rest
+    ldi R2, MIN_HI
+    sub R3, R0, R2
+    shr R6, R0, 2                       // R6 = peak_hi = 37.5% duty (1/4 + 1/8)
+    shr R5, R0, 3
+    add R6, R6, R5
+tone:
+    mov TPER, R2
+    set.at pins, {V3=1}
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V3=0}
+    mov R4, TCMP
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    tst R6, R6
+    jmp.z do_decay
+    sub R5, R6, R2                      // Attack: step = max(4, (peak - t_hi) >> 3)
+    shr R5, R5, 3
+    cmp R5, 4
+    jmp.nc atk_ok
+    ldi R5, 4
+atk_ok:
+    add R2, R2, R5
+    cmp R2, R6
+    jmp.c env_upd
+    mov R2, R6
+    ldi R6, 0
+    jmp env_upd
+do_decay:
+    shr R5, R2, 9                       // Decay: step = max(1, t_hi >> 9)
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R5, R2, R5
+    cmp R5, MIN_HI
+    jmp.c env_done
+    mov R2, R5
+env_upd:
+    sub R3, R0, R2
+env_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V3=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V3=0}
+    halt

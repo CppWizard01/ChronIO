@@ -1,0 +1,280 @@
+// ChronIO 4-Lane Polyphonic Bell Synth for "Carol of the Bells"
+// Run at CLK_HZ = 2.88 MHz (48 kHz * 60 clks/sample).
+//
+// Features (100% hardware-generated on frozen ChronIO silicon):
+//   - Per-voice pulse duty-cycle attack: 25% / 50% / 25% / 12.5%
+//   - Real exponential PWM bell decay computed by ChronIO's ALU each cycle:
+//       t_hi -= max(1, t_hi >> decay_shift), floored at MIN_HI (48 clks)
+//   - Exact constant period maintained every cycle: t_lo = period - t_hi
+//   - Lockstep 4-lane start via sig 0 / wait evt 0 keep + sync 64
+//
+// Command stream per lane (pulled from TX FIFO):
+//   0x0000                -> End of song (drive 0 and halt)
+//   (period, count)       -> TONE: bit 15 = 0, period in clks (200..25000), count wave cycles
+//   (0x8000|step, count)  -> REST: bit 15 = 1, step in clks (200..25000), count low phases
+//
+// Voice profiles:
+//   Lane 0 (V0, uo[2]): 25%   pulse (>>2), decay >>6 - Ostinato handbell
+//   Lane 1 (V1, uo[3]): 50%   square (>>1), decay >>7 - Warm bass bell
+//   Lane 2 (V2, uo[4]): 25%   pulse (>>2), decay >>7 - Singing melody bell
+//   Lane 3 (V3, uo[5]): 12.5% chime (>>3), decay >>8 - High shimmer chimes
+
+.const MIN_HI 48
+.pin V0 = uo[2], V1 = uo[3], V2 = uo[4], V3 = uo[5]
+
+// ==================== LANE 0: OSTINATO (25% PULSE, DECAY >>6) ====================
+.lane 0
+    .pincfg set=V0
+    set pins, {V0=0}
+    sig 0                               // release Lanes 1..3 simultaneously
+    sync 64                             // anchor initial TCMP = TIME + 64
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15                         // Z=1 if bit 15 == 0 (TONE), Z=0 if REST
+    jmp.nz do_rest
+    shr R2, R0, 2                       // R2 = initial t_hi (25% duty)
+    sub R3, R0, R2                      // R3 = initial t_lo = period - t_hi
+tone:
+    mov TPER, R2
+    set.at pins, {V0=1}                 // fires at T_rise -> TCMP <= T_rise + t_hi
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V0=0}                 // fires at T_fall -> TCMP <= T_rise + period
+    mov R4, TCMP                        // latch T_fall immediately before decay ALU ops
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    // Exponential bell decay: t_hi -= max(1, t_hi >> 6), floor MIN_HI
+    shr R5, R2, 6
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R6, R2, R5
+    cmp R6, MIN_HI                      // C=1 when R6 < MIN_HI
+    jmp.c dec_done
+    mov R2, R6
+    sub R3, R0, R2                      // keep exact constant period
+dec_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V0=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V0=0}
+    halt
+
+// ==================== LANE 1: BASS (50% SQUARE, DECAY >>7) ====================
+.lane 1
+    .pincfg set=V1
+    set pins, {V1=0}
+    wait evt 0 keep                     // keep evt[0] set so Lanes 2 & 3 also wake
+    sync 64
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15
+    jmp.nz do_rest
+    shr R2, R0, 1                       // R2 = initial t_hi (50% duty)
+    sub R3, R0, R2
+tone:
+    mov TPER, R2
+    set.at pins, {V1=1}
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V1=0}
+    mov R4, TCMP
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    shr R5, R2, 7
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R6, R2, R5
+    cmp R6, MIN_HI
+    jmp.c dec_done
+    mov R2, R6
+    sub R3, R0, R2
+dec_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V1=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V1=0}
+    halt
+
+// ==================== LANE 2: UPPER MELODY (25% PULSE, DECAY >>7) ====================
+.lane 2
+    .pincfg set=V2
+    set pins, {V2=0}
+    wait evt 0 keep
+    sync 64
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15
+    jmp.nz do_rest
+    shr R2, R0, 2                       // R2 = initial t_hi (25% duty)
+    sub R3, R0, R2
+tone:
+    mov TPER, R2
+    set.at pins, {V2=1}
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V2=0}
+    mov R4, TCMP
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    shr R5, R2, 7
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R6, R2, R5
+    cmp R6, MIN_HI
+    jmp.c dec_done
+    mov R2, R6
+    sub R3, R0, R2
+dec_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V2=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V2=0}
+    halt
+
+// ==================== LANE 3: HIGH CHIMES (12.5% PULSE, DECAY >>8) ====================
+.lane 3
+    .pincfg set=V3
+    set pins, {V3=0}
+    wait evt 0 keep
+    sync 64
+
+loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z done
+    pull
+    mov R1, OSR
+    btst R0, 15
+    jmp.nz do_rest
+    shr R2, R0, 3                       // R2 = initial t_hi (12.5% duty)
+    sub R3, R0, R2
+tone:
+    mov TPER, R2
+    set.at pins, {V3=1}
+    mov R4, TCMP
+w_rise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rise
+    mov TPER, R3
+    set.at pins, {V3=0}
+    mov R4, TCMP
+w_fall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_fall
+    shr R5, R2, 8
+    tst R5, R5
+    jmp.nz dec_ok
+    ldi R5, 1
+dec_ok:
+    sub R6, R2, R5
+    cmp R6, MIN_HI
+    jmp.c dec_done
+    mov R2, R6
+    sub R3, R0, R2
+dec_done:
+    sub R1, R1, 1
+    jmp.nz tone
+    jmp loop
+do_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+rest_loop:
+    set.at pins, {V3=0}
+    mov R4, TCMP
+w_rest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z w_rest
+    sub R1, R1, 1
+    jmp.nz rest_loop
+    jmp loop
+done:
+    set pins, {V3=0}
+    halt

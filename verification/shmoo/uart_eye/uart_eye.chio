@@ -1,0 +1,25 @@
+// UART Link Eye RX firmware (bit-exact 17 words)
+.const TPER_RX 60
+.const DEFAULT_S 30
+.const RX_PIN 3
+
+.lane 0
+    .pincfg in=RX_PIN
+    ldi R0, TPER_RX
+    mov TPER, R0
+patch_t0:
+    ldi R1, TPER_RX + DEFAULT_S // word 4: patched at runtime to 60 + S
+rx_loop:
+    wait fall pin(RX_PIN)
+    mov R0, TSTAMP
+    add R0, R0, R1
+    mov TCMP, R0
+    repeat 8 {
+        in.at pins, 1
+    }
+    mov R2, ISR
+    shr R2, R2, 8
+    mov ISR, R2
+    push
+    wait high pin(RX_PIN)
+    jmp rx_loop

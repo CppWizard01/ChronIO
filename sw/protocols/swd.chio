@@ -1,0 +1,78 @@
+// ARM Serial Wire Debug (SWD) Host — DPIDR read with hardware parity check
+.pin SWDIO = uio[0], SWCLK = uio[1]
+
+.lane 0
+    .pincfg out=SWDIO in=SWDIO set=SWDIO,SWCLK side=SWCLK side_opt
+    .pindirs out=SWDIO,SWCLK
+    set pins, {SWCLK=0, SWDIO=0}
+
+    // 1. Pull 4-bit request nibble (A3, A2, RnW, APnDP) and build 8-bit SWD header
+    //    header = start(1) | (cmd << 1) | (parity << 5) | stop(0) | park(1)
+    pull
+    mov R0, OSR
+    and R0, R0, 0x0F
+    par R1, R0                  // hardware parity over {A3, A2, RnW, APnDP}
+    shl R0, R0, 1
+    shl R1, R1, 5
+    or  R0, R0, R1
+    or  R0, R0, 0x81            // Start=1 (bit 0), Park=1 (bit 7)
+    mov OSR, R0
+
+    // 2. Shift 8-bit request header LSB-first on SWDIO
+    repeat 8 {
+        out pins, 1 side(SWCLK=0) [1]
+        nop         side(SWCLK=1) [1]
+    }
+
+    // 3. Turnaround: release SWDIO to input and clock 1 turnaround cycle
+    .pindirs out=SWCLK
+    nop side(SWCLK=0) [1]
+    nop side(SWCLK=1) [1]
+
+    // 4. Read 3-bit ACK (LSB-first: OK = 0b001)
+    repeat 3 {
+        nop side(SWCLK=0) [1]
+        in  pins, 1 side(SWCLK=1) [1]
+    }
+    mov R0, ISR
+    shr R0, R0, 13
+    mov ISR, R0
+    push
+
+    // 5. Read 32-bit DPIDR (LSB-first) as two 16-bit words
+    repeat 16 {
+        nop side(SWCLK=0) [1]
+        in  pins, 1 side(SWCLK=1) [1]
+    }
+    mov R2, ISR
+    push
+    repeat 16 {
+        nop side(SWCLK=0) [1]
+        in  pins, 1 side(SWCLK=1) [1]
+    }
+    mov R3, ISR
+    push
+
+    // 6. Read 1-bit parity and verify 32-bit even parity on-chip using PAR
+    nop side(SWCLK=0) [1]
+    in  pins, 1 side(SWCLK=1) [1]
+    mov R1, ISR
+    shr R1, R1, 15
+    xor R4, R2, R3              // XOR low and high halves -> 16-bit word
+    par R4, R4                  // 16-bit XOR-reduce = exact 32-bit even parity
+    cmp R4, R1
+    jmp.nz par_fail
+    ldi R5, 1
+    jmp par_done
+par_fail:
+    ldi R5, 0
+par_done:
+    mov ISR, R5
+    push
+
+    // 7. Turnaround back to host control
+    nop side(SWCLK=0) [1]
+    nop side(SWCLK=1) [1]
+    nop side(SWCLK=0)
+    .pindirs out=SWDIO,SWCLK
+    halt
