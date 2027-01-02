@@ -1,0 +1,57 @@
+// Industrial Modbus RTU Frame @ 115,200 baud (TPER = 521 clks @ 60 MHz, exact .at)
+// Pulls 6 request bytes, computes Modbus CRC-16 (0xA001) ON-CHIP via hardware CRC,
+// transmits 6 bytes + [CRC_LO, CRC_HI], and pushes computed CRC to RX FIFO.
+.const TPER 521
+.const POLY 0xA001
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle HIGH
+    .set TPER = TPER
+    .set POLYL = POLY
+    .set POLYH = 0
+    crc.rst                 // Modbus init = 0xFFFF
+    sync 24                 // 20 clks to first set.at (+4 slack)
+
+    // Transmit 6 payload bytes while accumulating hardware CRC-16
+    ldi R3, 6
+byte_loop:
+    pull
+    mov R0, OSR
+    crc.reg R0, 8           // feed 8-bit byte LSB-first into hardware CRC-16
+    set.at pins, {TX=0}     // start bit
+    repeat 8 {
+        out.at pins, 1      // 8 data bits LSB-first
+    }
+    set.at pins, {TX=1}     // stop bit
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Transmit CRC-16 low byte first, then high byte
+    mov R2, CRCL
+    mov OSR, R2
+    set.at pins, {TX=0}
+    repeat 8 {
+        out.at pins, 1
+    }
+    set.at pins, {TX=1}
+
+    set.at pins, {TX=0}
+    repeat 8 {
+        out.at pins, 1
+    }
+    set.at pins, {TX=1}
+
+    // Silent frame gap (> 28 bit times so sigrok modbus emits complete ADU)
+    repeat 16 {
+        set.at pins, {TX=1}
+    }
+    repeat 16 {
+        set.at pins, {TX=1}
+    }
+    wait time
+    mov ISR, R2
+    push                    // report hardware-computed CRC-16
+    halt

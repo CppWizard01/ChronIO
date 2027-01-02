@@ -1,0 +1,67 @@
+// Philips RC-6 Mode 0 IR Transmitter (t = 444.4 us -> TPER = 26,667 clks @ 60 MHz)
+// Active-high envelope (idle LOW); pulls 16-bit {addr, cmd} word (MSB-first)
+.const TPER 26667
+.pin IR = uo[2]
+
+.lane 0
+    .pincfg set=IR
+    set pins, {IR=0}        // idle LOW
+    .set TPER = TPER
+    pull
+    mov R0, OSR             // R0 = 16-bit {addr, cmd}
+    sync 16
+
+    // Leader: 6t HIGH, 2t LOW
+    set.at pins, {IR=1}
+    repeat 5 {
+        set.at pins, {IR=1}
+    }
+    set.at pins, {IR=0}
+    set.at pins, {IR=0}
+
+    // Start bit = 1 (HIGH 1t, LOW 1t)
+    set.at pins, {IR=1}
+    set.at pins, {IR=0}
+
+    // 3-bit Mode field = 000 (each 0: LOW 1t, HIGH 1t)
+    repeat 3 {
+        set.at pins, {IR=0}
+        set.at pins, {IR=1}
+    }
+
+    // Toggle bit = 1 (double width: HIGH 2t, LOW 2t)
+    set.at pins, {IR=1}
+    set.at pins, {IR=1}
+    set.at pins, {IR=0}
+    set.at pins, {IR=0}
+
+    // 16 data bits MSB-first: 1 = (HIGH 1t, LOW 1t), 0 = (LOW 1t, HIGH 1t)
+    ldi R2, 16
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z send_zero
+    set.at pins, {IR=1}
+    set.at pins, {IR=0}
+    jmp bit_next
+send_zero:
+    set.at pins, {IR=0}
+    set.at pins, {IR=1}
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+
+    // Return idle LOW and hold for frame gap
+    set.at pins, {IR=0}
+    repeat 8 {
+        set.at pins, {IR=0}
+    }
+    wait time
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

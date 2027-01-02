@@ -1,0 +1,17 @@
+{
+  "target_round": 35196645,
+  "randomness": "e7b55eb9325a930a4361e58d527480892cb79cbe8e70339103d5d9fd60422ff3",
+  "signature": "83eab61776b292574977942663a9b4481bf9e226cf53cc97a89dfd1af634967d961dcbcb739492c8863a7da8d0b8e5d8",
+  "rtl_sha256": "9dd508567e295c82c9f8200e6fd32d63b2e8f8c30d838c9acb72e15d296762c4",
+  "netlist_sha256": "1a2694c83c802738d8e733f2a25a1e37cef4af8719f82bbc654d7a85f3dd5c3f",
+  "drawn": [
+    "lin",
+    "ir_rc6",
+    "dali",
+    "graycode",
+    "ir_nec",
+    "wiegand",
+    "modbus",
+    "max7219"
+  ]
+}

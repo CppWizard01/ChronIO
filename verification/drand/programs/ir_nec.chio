@@ -1,0 +1,59 @@
+// NEC IR Transmitter (half-unit = 281.25 us -> TPER = 16,875 clks @ 60 MHz, < 32768)
+// Active-low demodulated IR (idle HIGH); pulls 2x16-bit words: {~addr,addr}, {~cmd,cmd} LSB-first
+.const TPER 16875
+.pin IR = uo[2]
+
+.lane 0
+    .pincfg set=IR
+    set pins, {IR=1}        // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Leader: 16t LOW (9.0 ms = 32 ticks), 8t HIGH (4.5 ms = 16 ticks)
+    repeat 16 {
+        set.at pins, {IR=0}
+    }
+    repeat 16 {
+        set.at pins, {IR=0}
+    }
+    repeat 16 {
+        set.at pins, {IR=1}
+    }
+
+    // 32 bits LSB-first (2 pulled 16-bit words)
+    ldi R3, 2
+word_loop:
+    pull
+    mov R0, OSR
+    ldi R2, 16
+bit_loop:
+    set.at pins, {IR=0}     // 1t mark (2 ticks)
+    set.at pins, {IR=0}
+    and R1, R0, 1
+    set.at pins, {IR=1}     // 1t space (2 ticks for 0) or 3t space (6 ticks for 1)
+    set.at pins, {IR=1}
+    cmp R1, 0
+    jmp.z next_bit
+    repeat 4 {
+        set.at pins, {IR=1}
+    }
+next_bit:
+    shr R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz word_loop
+
+    // Final stop pulse: 1t LOW (2 ticks), 4t HIGH (8 ticks)
+    set.at pins, {IR=0}
+    set.at pins, {IR=0}
+    repeat 8 {
+        set.at pins, {IR=1}
+    }
+    wait time
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

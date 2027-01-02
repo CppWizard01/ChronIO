@@ -1,4 +1,4 @@
-"""Parse Verilator code coverage (.dat) + Python functional coverage (.json) into one report."""
+"""Merge Verilator code coverage (.dat) and functional coverage (.json) into a markdown report."""
 
 from __future__ import annotations
 
@@ -20,12 +20,7 @@ REPORT_DIR = HERE / "report"
 
 _REC_RE = re.compile(r"^C '(.+)' (\d+)\s*$")
 
-
 def _parse_dat(path: Path) -> Dict[str, List[Tuple[int, str, str, int]]]:
-    """Return {'line': [...], 'toggle': [...]} entries for `src/project.v`.
-
-    Each entry is `(hits, line_no, signal_or_obj, page)`.
-    """
     out: Dict[str, List[Tuple[int, str, str, int]]] = {"line": [], "branch": [], "toggle": []}
     if not path.exists():
         return out
@@ -50,10 +45,8 @@ def _parse_dat(path: Path) -> Dict[str, List[Tuple[int, str, str, int]]]:
             ctype = kv.get("t", "")
             if ctype in out:
                 obj = kv.get("o", kv.get("h", ""))
-                # Strip leading bit index / direction suffix? Keep raw for exact signal audit.
                 out[ctype].append((hits, kv.get("l", ""), obj, 1))
     return out
-
 
 def _stats(entries: List[Tuple[int, str, str, int]]) -> Tuple[int, int, float]:
     total = len(entries)
@@ -61,12 +54,10 @@ def _stats(entries: List[Tuple[int, str, str, int]]) -> Tuple[int, int, float]:
     pct = (100.0 * hit / total) if total else 0.0
     return hit, total, pct
 
-
 def _base_signal_name(obj: str) -> str:
-    # Verilator toggle names look like `tt_um_chronio._123_[3]` or `top.tt_um_chronio.sig[0]`
+    # Verilator toggle names look like `top.tt_um_chronio.sig[0]`
     s = obj.split(".")[-1]
     return s.split("[", 1)[0]
-
 
 def main() -> None:
     d_dat = _parse_dat(DATA_DIR / "directed.dat")
@@ -75,7 +66,6 @@ def main() -> None:
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Code coverage stats
     dl_h, dl_t, dl_p = _stats(d_dat["line"])
     cl_h, cl_t, cl_p = _stats(c_dat["line"])
     ml_h, ml_t, ml_p = _stats(m_dat["line"])
@@ -88,7 +78,6 @@ def main() -> None:
     cb_h, cb_t, cb_p = _stats(c_dat["branch"])
     mb_h, mb_t, mb_p = _stats(m_dat["branch"])
 
-    # Uncovered toggle audit (real RTL vs. tied-off SRAM BIST/constant signals)
     uncov_sig: Counter[str] = Counter()
     bist_uncov = 0
     for hits, _ln, obj, _ in m_dat["toggle"]:
@@ -98,10 +87,8 @@ def main() -> None:
                 bist_uncov += 1
             uncov_sig[name] += 1
 
-    # Uncovered line numbers
     uncov_lines = sorted({int(ln) for hits, ln, _, _ in m_dat["line"] if hits == 0 and ln.isdigit()})
 
-    # Functional coverage merge
     func = load_and_merge(DATA_DIR / "func_directed.json", DATA_DIR / "func_crv.json")
     ft = func["totals"]
 
@@ -111,11 +98,11 @@ def main() -> None:
     md: List[str] = [
         "# ChronIO Coverage Summary",
         "",
-        "Baseline code coverage (Verilator `--coverage-line --coverage-toggle`, vendor SRAM models waived via `coverage.vlt`) and 3-tier Python functional coverage across `directed/` (21 tests) and `crv/` (7 profiles).",
+        "RTL-sampled code coverage (Verilator `--coverage-line --coverage-toggle`, vendor SRAM models and constant `gnd`/`vdd` tie-offs waived via `coverage.vlt`) and RTL-sampled 3-tier functional coverage (`dut.sram.A_DOUT` executed fetches + post-pass scoreboard observations) across `directed/` (21 tests) and `crv/` (9 tests).",
         "",
         "## 1. Code Coverage (`src/project.v`)",
         "",
-        "| Metric | Directed (21) | CRV (7) | Merged |",
+        "| Metric | Directed (21) | CRV (9) | Merged |",
         "| :--- | ---: | ---: | ---: |",
         f"| **Line** | {dl_h}/{dl_t} (**{dl_p:.2f}%**) | {cl_h}/{cl_t} (**{cl_p:.2f}%**) | {ml_h}/{ml_t} (**{ml_p:.2f}%**) |",
         f"| **Branch** | {db_h}/{db_t} (**{db_p:.2f}%**) | {cb_h}/{cb_t} (**{cb_p:.2f}%**) | {mb_h}/{mb_t} (**{mb_p:.2f}%**) |",
@@ -130,8 +117,11 @@ def main() -> None:
         "| Signal | Uncovered Toggle Points |",
         "| :--- | ---: |",
     ]
-    for sig_name, cnt in uncov_sig.most_common(20):
-        md.append(f"| `{sig_name}` | {cnt} |")
+    if uncov_sig:
+        for sig_name, cnt in uncov_sig.most_common(20):
+            md.append(f"| `{sig_name}` | {cnt} |")
+    else:
+        md.append("| *(none — all non-waived toggles covered)* | 0 |")
 
     md.extend([
         "",
@@ -158,7 +148,6 @@ def main() -> None:
     report_path.write_text(report_text, encoding="utf-8")
     print(report_text)
     print(f"\nSaved {report_path}")
-
 
 if __name__ == "__main__":
     main()

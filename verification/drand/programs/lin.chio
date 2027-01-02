@@ -1,0 +1,37 @@
+// LIN 2.0 Master Frame @ 19,200 baud (60 MHz / 3125 = 19,200 baud, exact .at timing)
+// Sends 14-bit BREAK + 2-bit delimiter + [SYNC, PID, D0, D1, CHK] pulled from TX FIFO
+.const TPER 3125
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle HIGH (recessive)
+    .set TPER = TPER
+    sync 16
+
+    // BREAK: dominant LOW for 14 bit times, then 2-bit HIGH delimiter
+    set.at pins, {TX=0}
+    repeat 13 {
+        set.at pins, {TX=0}
+    }
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+
+    // Transmit 5 bytes: SYNC (0x55), PID (0x92), DATA (0x34, 0xAB), CHK (0x8D)
+    ldi R3, 5
+byte_loop:
+    pull
+    set.at pins, {TX=0}     // start bit
+    repeat 8 {
+        out.at pins, 1      // 8 data bits LSB-first
+    }
+    set.at pins, {TX=1}     // stop bit
+    set.at pins, {TX=1}     // 1-bit inter-byte space
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+    wait time
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

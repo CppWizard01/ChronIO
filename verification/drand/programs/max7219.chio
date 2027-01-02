@@ -1,0 +1,25 @@
+// Maxim MAX7219 16-bit SPI Mode 0 LED Matrix Driver
+// MOSI=uo[2], SCK=uo[3], CS_n=uo[4]; pulls 3x 16-bit {reg, data} commands
+.pin MOSI = uo[2], SCK = uo[3], CS_N = uo[4]
+
+.lane 0
+    .pincfg out=MOSI set=MOSI,SCK,CS_N side=SCK,CS_N side_opt
+    .sercfg msb_first
+    set pins, {CS_N=1, SCK=0, MOSI=0}
+
+    ldi R3, 3
+cmd_loop:
+    pull
+    set pins, {CS_N=0, SCK=0, MOSI=0} [2]
+    repeat 16 {
+        out pins, 1 side(CS_N=0, SCK=0) [2]
+        nop         side(CS_N=0, SCK=1) [2]
+    }
+    set pins, {CS_N=1, SCK=0, MOSI=0} [4]
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz cmd_loop
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

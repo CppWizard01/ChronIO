@@ -9,7 +9,7 @@ bash "$SCRIPTS/create_mutated.sh" -c -w 8 -i input.txt -o mutated.v -d ../../dat
 
 # 2. Put ChronIO venv (cocotb) and system Verilator ahead of OSS CAD Suite.
 unset PYTHONHOME PYTHONEXECUTABLE
-export PATH="/home/dhairya/.venvs/chronio/bin:/usr/local/bin:$PATH"
+export PATH="${CHRONIO_VENV:-$HOME/.venvs/chronio}/bin:/usr/local/bin:$PATH"
 
 # 3. Compile once on Linux native /tmp and run all mutants in this batch in one Verilator process.
 SIM_BUILD_DIR="/tmp/chronio_mcy_${TASK}"
@@ -29,7 +29,7 @@ EXTRA_ARGS    := -Wno-fatal -Wno-DECLFILENAME -Wno-UNOPTFLAT -Wno-WIDTHEXPAND -W
 include \$(shell cocotb-config --makefiles)/Makefile.sim
 EOF
 
-export PYTHONPATH="$ROOT:$PRJDIR:$ROOT/verification/directed:$ROOT/verification/crv:${PYTHONPATH:-}"
+export PYTHONPATH="$ROOT:$PRJDIR:$ROOT/verification/protocols:$ROOT/verification/random:${PYTHONPATH:-}"
 export MUT_TIER="$TIER"
 export MUT_INPUT="$TASKDIR/input.txt"
 export MUT_OUTPUT="$TASKDIR/output.txt"

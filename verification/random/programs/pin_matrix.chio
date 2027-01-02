@@ -1,0 +1,250 @@
+// CRV Pin Matrix & NPIN coverage-closure test
+// Exercises all 16 pin_sel/wait/in_base mux indices (0..15), jmp.npin,
+// and toggles all uio[7:0] output/OE pads and ui[7:3] inputs.
+//
+// Phase 1 (TB drives ui[7:3]=1, uio[7:0]=1; SPI idle: ui[0]=0, ui[1]=1, ui[2]=0):
+//   - L0 toggles uio[7:0] OE & OUT 0 -> 1 -> 0, tests wait pin(0..15),
+//     tests jmp.pin / jmp.npin across all 16 pin indices, pushes 0xA000.
+//   - L1..L3 test wait pin(0..15) across all 16 indices, push 0xA001..0xA003.
+// Phase 2 (TB drops ui[7:3]=0, uio[7:0]=0):
+//   - L0 tests wait low pin(4..15), jmp.npin(3..15), sweeps in_base 0..15
+//     with wait pin2 (diff on 0..1, both_low on 2..15 incl. wrap 15->0), pushes 0xB000.
+
+.lane 0
+    // Toggle all uio[7:0] OE and OUT pads cleanly 0 -> 1 -> 0 (bits [7:0] = is_output, [15:8] = is_od)
+    .set PINDIRS = 0x00FF
+    .set PINS = 0xFF00
+    nop [2]
+    .set PINS = 0x0000
+    nop [2]
+    .set PINDIRS = 0x0000
+    nop [2]
+
+    // Phase 1: wait pin(0..15)
+    wait low  pin(0)
+    wait high pin(1)
+    wait low  pin(2)
+    wait high pin(3)
+    wait high pin(4)
+    wait high pin(5)
+    wait high pin(6)
+    wait high pin(7)
+    wait high pin(8)
+    wait high pin(9)
+    wait high pin(10)
+    wait high pin(11)
+    wait high pin(12)
+    wait high pin(13)
+    wait high pin(14)
+    wait high pin(15)
+
+    // Phase 1: jmp.pin / jmp.npin across all 16 pin_sel indices
+    jmp.npin(0)  p0
+    halt
+p0: jmp.pin(1)   p1
+    halt
+p1: jmp.npin(2)  p2
+    halt
+p2: jmp.pin(3)   p3
+    halt
+p3: jmp.pin(4)   p4
+    halt
+p4: jmp.pin(5)   p5
+    halt
+p5: jmp.pin(6)   p6
+    halt
+p6: jmp.pin(7)   p7
+    halt
+p7: jmp.pin(8)   p8
+    halt
+p8: jmp.pin(9)   p9
+    halt
+p9: jmp.pin(10)  p10
+    halt
+p10: jmp.pin(11) p11
+    halt
+p11: jmp.pin(12) p12
+    halt
+p12: jmp.pin(13) p13
+    halt
+p13: jmp.pin(14) p14
+    halt
+p14: jmp.pin(15) p15
+    halt
+p15:
+    ldi R1, 0x08
+    repeat 16 {
+        mov SERCFG, R1
+        add R1, R1, 0x10
+    }
+    ldi R0, 0xA000
+    mov ISR, R0
+    push
+
+    // Phase 2 barrier: wait until TB drops ui[7:3]=0, uio[7:0]=0
+    wait low  pin(3)
+    wait low  pin(4)
+    wait low  pin(5)
+    wait low  pin(6)
+    wait low  pin(7)
+    wait low  pin(8)
+    wait low  pin(9)
+    wait low  pin(10)
+    wait low  pin(11)
+    wait low  pin(12)
+    wait low  pin(13)
+    wait low  pin(14)
+    wait low  pin(15)
+
+    // Phase 2: jmp.npin across all external pins (3..15)
+    jmp.npin(3)  n3
+    halt
+n3: jmp.npin(4)  n4
+    halt
+n4: jmp.npin(5)  n5
+    halt
+n5: jmp.npin(6)  n6
+    halt
+n6: jmp.npin(7)  n7
+    halt
+n7: jmp.npin(8)  n8
+    halt
+n8: jmp.npin(9)  n9
+    halt
+n9: jmp.npin(10) n10
+    halt
+n10: jmp.npin(11) n11
+    halt
+n11: jmp.npin(12) n12
+    halt
+n12: jmp.npin(13) n13
+    halt
+n13: jmp.npin(14) n14
+    halt
+n14: jmp.npin(15) n15
+    halt
+n15:
+    // Sweep in_base 0..15 with wait pin2 (exercises pin1_idx mux including wrap 15->0)
+    .set PINCFG0 = 0x00
+    wait pin2 diff
+    .set PINCFG0 = 0x10
+    wait pin2 diff
+    .set PINCFG0 = 0x20
+    wait pin2 both_low
+    .set PINCFG0 = 0x30
+    wait pin2 both_low
+    .set PINCFG0 = 0x40
+    wait pin2 both_low
+    .set PINCFG0 = 0x50
+    wait pin2 both_low
+    .set PINCFG0 = 0x60
+    wait pin2 both_low
+    .set PINCFG0 = 0x70
+    wait pin2 both_low
+    .set PINCFG0 = 0x80
+    wait pin2 both_low
+    .set PINCFG0 = 0x90
+    wait pin2 both_low
+    .set PINCFG0 = 0xA0
+    wait pin2 both_low
+    .set PINCFG0 = 0xB0
+    wait pin2 both_low
+    .set PINCFG0 = 0xC0
+    wait pin2 both_low
+    .set PINCFG0 = 0xD0
+    wait pin2 both_low
+    .set PINCFG0 = 0xE0
+    wait pin2 both_low
+    .set PINCFG0 = 0xF0
+    wait pin2 both_low
+
+    ldi R0, 0xB000
+    mov ISR, R0
+    push
+    halt
+
+.lane 1
+    wait low  pin(0)
+    wait high pin(1)
+    wait low  pin(2)
+    wait high pin(3)
+    wait high pin(4)
+    wait high pin(5)
+    wait high pin(6)
+    wait high pin(7)
+    wait high pin(8)
+    wait high pin(9)
+    wait high pin(10)
+    wait high pin(11)
+    wait high pin(12)
+    wait high pin(13)
+    wait high pin(14)
+    wait high pin(15)
+    ldi R1, 0x08
+    repeat 16 {
+        mov SERCFG, R1
+        add R1, R1, 0x10
+    }
+    ldi R1, 0x00
+    repeat 16 {
+        mov PINCFG0, R1
+        add R1, R1, 0x10
+    }
+    ldi R0, 0xA001
+    mov ISR, R0
+    push
+    halt
+
+.lane 2
+    wait low  pin(0)
+    wait high pin(1)
+    wait low  pin(2)
+    wait high pin(3)
+    wait high pin(4)
+    wait high pin(5)
+    wait high pin(6)
+    wait high pin(7)
+    wait high pin(8)
+    wait high pin(9)
+    wait high pin(10)
+    wait high pin(11)
+    wait high pin(12)
+    wait high pin(13)
+    wait high pin(14)
+    wait high pin(15)
+    ldi R1, 0x00
+    repeat 16 {
+        mov PINCFG0, R1
+        add R1, R1, 0x10
+    }
+    ldi R0, 0xA002
+    mov ISR, R0
+    push
+    halt
+
+.lane 3
+    wait low  pin(0)
+    wait high pin(1)
+    wait low  pin(2)
+    wait high pin(3)
+    wait high pin(4)
+    wait high pin(5)
+    wait high pin(6)
+    wait high pin(7)
+    wait high pin(8)
+    wait high pin(9)
+    wait high pin(10)
+    wait high pin(11)
+    wait high pin(12)
+    wait high pin(13)
+    wait high pin(14)
+    wait high pin(15)
+    ldi R1, 0x00
+    repeat 16 {
+        mov PINCFG0, R1
+        add R1, R1, 0x10
+    }
+    ldi R0, 0xA003
+    mov ISR, R0
+    push
+    halt

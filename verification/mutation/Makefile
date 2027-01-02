@@ -1,4 +1,4 @@
-MCY  ?= /home/dhairya/oss-cad-suite/bin/mcy
+MCY  ?= mcy
 JOBS ?= 4
 
 .PHONY: all run init status survivors clean
@@ -23,3 +23,4 @@ survivors:
 
 clean:
 	rm -rf database tasks
+

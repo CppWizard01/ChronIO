@@ -1,0 +1,47 @@
+// DALI 1200 bps Manchester Forward Frame (Te = 416.67 us -> TPER = 25,000 clks @ 60 MHz)
+// Active-low bus (idle HIGH); pulls 16-bit {addr, cmd} word (MSB-first)
+.const TPER 25000
+.pin DALI = uo[2]
+
+.lane 0
+    .pincfg set=DALI
+    set pins, {DALI=1}      // idle HIGH
+    .set TPER = TPER
+    pull
+    mov R0, OSR             // R0 = 16-bit DALI forward frame
+    sync 16
+
+    // Start bit = 1 (LOW 1Te, HIGH 1Te)
+    set.at pins, {DALI=0}
+    set.at pins, {DALI=1}
+
+    // 16 data bits MSB-first: 1 = (LOW 1Te, HIGH 1Te), 0 = (HIGH 1Te, LOW 1Te)
+    ldi R2, 16
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z send_zero
+    set.at pins, {DALI=0}
+    set.at pins, {DALI=1}
+    jmp bit_next
+send_zero:
+    set.at pins, {DALI=1}
+    set.at pins, {DALI=0}
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+
+    // Stop condition: idle HIGH for 6Te
+    set.at pins, {DALI=1}
+    repeat 5 {
+        set.at pins, {DALI=1}
+    }
+    wait time
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

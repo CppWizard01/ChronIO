@@ -1,0 +1,56 @@
+// CRV ISA Closure test — genuinely executes the 4 previously unexecuted bins
+// exposed by RTL-sampled coverage (XCHG, WAIT SYNC8, CRC.OSR, CRC.ISR).
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0
+    .pincfg out=TX in=RX set=TX
+
+    // 1. XCHG + XCHG.AT (with constant ui[3]=1 -> 1-bit pin sampled at bit 12 twice in LSB-first -> 0x1100)
+    .set TPER = 16
+    sync 32
+    ldi R0, 0x000A
+    mov OSR, R0
+    ldi R0, 0
+    mov ISR, R0
+    xchg 4
+    xchg.at 4
+    push
+
+    // 2. WAIT.TMO SYNC8 (SERDIV=16 keeps sync8_tick=0 on entry so ISR[7:0]==0xA5 matches -> TMO=0, LATE=0)
+    .set SERDIV = 16
+    ldi R0, 0x00A5
+    mov ISR, R0
+    .set TMO = 40
+    wait.tmo sync8 0xA5
+    mov R0, STATUS
+    mov ISR, R0
+    push
+
+    // 3. CRC.OSR (IEEE 802.3 poly 0xEDB88320, init 0xFFFFFFFF)
+    .lccfg crc32
+    .set POLYL = 0x8320
+    .set POLYH = 0xEDB8
+    crc.rst
+    ldi R0, 0xA55A
+    mov OSR, R0
+    crc.osr 16
+    mov R0, CRCL
+    mov ISR, R0
+    push
+    mov R0, CRCH
+    mov ISR, R0
+    push
+
+    // 4. CRC.ISR (IEEE 802.3 poly 0xEDB88320, init 0xFFFFFFFF)
+    crc.rst
+    ldi R0, 0x1234
+    mov ISR, R0
+    crc.isr 16
+    mov R0, CRCL
+    mov ISR, R0
+    push
+    mov R0, CRCH
+    mov ISR, R0
+    push
+
+    halt

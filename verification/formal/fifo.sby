@@ -1,0 +1,22 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 12
+cover: mode cover
+cover: depth 20
+
+[engines]
+prove: abc pdr
+cover: smtbmc bitwuzla
+
+[script]
+read -formal chronio_fifo.v
+read -formal fifo_formal.sv
+prep -top fifo_formal
+
+[files]
+../../build/formal/chronio_fifo.v
+fifo_formal.sv

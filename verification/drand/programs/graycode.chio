@@ -1,0 +1,32 @@
+// 2-bit Quadrature / Gray-code rotary encoder (TPER = 60 clks = 1.0 us/step @ 60 MHz)
+// Steps forward 8 edges (00->01->11->10->00->01->11->10->00) then back 3 (10->11->01)
+.const TPER 60
+.pin D0 = uo[2], D1 = uo[3]
+
+.lane 0
+    .pincfg set=D0,D1
+    set pins, {D1=0, D0=0}
+    .set TPER = TPER
+    sync 16
+
+    // Forward 2 full cycles (+8 edges)
+    repeat 2 {
+        set.at pins, {D1=0, D0=1}
+        set.at pins, {D1=1, D0=1}
+        set.at pins, {D1=1, D0=0}
+        set.at pins, {D1=0, D0=0}
+    }
+    set.at pins, {D1=0, D0=0}
+
+    // Reverse 4 edges (8 -> 7 -> 6 -> 5 -> 4; final edge flushes count=5 in sigrok graycode)
+    set.at pins, {D1=1, D0=0}
+    set.at pins, {D1=1, D0=1}
+    set.at pins, {D1=0, D0=1}
+    set.at pins, {D1=0, D0=0}
+    set.at pins, {D1=0, D0=0}
+    wait time
+
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

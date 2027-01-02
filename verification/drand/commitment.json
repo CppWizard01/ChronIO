@@ -1,0 +1,32 @@
+{
+  "created_utc": "2026-12-27T17:41:24.866935+00:00",
+  "chain_hash": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
+  "latest_round_at_commit": 35196639,
+  "target_round": 35196645,
+  "draw_count": 8,
+  "rtl_sha256": "9dd508567e295c82c9f8200e6fd32d63b2e8f8c30d838c9acb72e15d296762c4",
+  "netlist_sha256": "1a2694c83c802738d8e733f2a25a1e37cef4af8719f82bbc654d7a85f3dd5c3f",
+  "pool": [
+    "onewire_link",
+    "dali",
+    "ir_nec",
+    "ir_rc5",
+    "ir_rc6",
+    "mdio",
+    "microwire",
+    "wiegand",
+    "dmx512",
+    "midi",
+    "lin",
+    "modbus",
+    "spdif",
+    "tdm_audio",
+    "am230x",
+    "graycode",
+    "morse",
+    "max7219",
+    "ssi32",
+    "pwm"
+  ],
+  "selection_algorithm": "random.Random(int(randomness, 16)).sample(pool, draw_count)"
+}

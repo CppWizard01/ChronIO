@@ -1,9 +1,4 @@
-"""Single-compile multi-mutant cocotb testbench for mcy.
-
-Reuses existing directed (`known_prot_dir_tb`, `extra_prot_dir_tb`), CRV
-(`crv_tb`), and the 4-lane mutation stress program (`lanes23_stress.chio`).
-Loops over `input.txt` in one Verilator process by driving `dut.mutsel`.
-"""
+"""Multi-mutant cocotb testbench for mcy, driving dut.mutsel over input.txt."""
 
 from __future__ import annotations
 
@@ -16,15 +11,24 @@ from cocotb.triggers import SimTimeoutError, with_timeout
 
 from sw.chio import assemble_file
 from sw.chronio_iss import ChronIOISS
-from verification.chronio_driver import ChronIODriver
-from verification.crv.driver import CrvDriver
-from verification.crv.interface import ChronIOInterface
-import known_prot_dir_tb as kdir
-import extra_prot_dir_tb as edir
+from verification.common.driver import ChronIODriver
+from verification.random.driver import CrvDriver
+from verification.random.interface import ChronIOInterface
+from verification.protocols import (
+    test_audio as paudio,
+    test_concurrent as pconc,
+    test_control as pctrl,
+    test_debug as pdbg,
+    test_network as pnet,
+    test_pulse as ppulse,
+    test_serial as pser,
+)
 import crv_tb
 
-STRESS_CHIO = Path(__file__).resolve().parent / "lanes23_stress.chio"
-MATRIX_CHIO = Path(__file__).resolve().parent / "full_matrix.chio"
+PROGS = Path(__file__).resolve().parent / "programs"
+STRESS_CHIO = PROGS / "lanes23_stress.chio"
+MATRIX_CHIO = PROGS / "full_matrix.chio"
+KILLER_CHIO = PROGS / "survivor_killer.chio"
 _MATRIX_L1_TX = (0x907E, 0x5AA5)
 _STRESS_L0_TX = (0x907E, 0x5AA5)
 _STRESS_L2_TX = (0xA55A, 0x5AA5, 0xFF01, 0x00FE)
@@ -35,17 +39,14 @@ _STRESS_HIGH_WORDS = [
 ]
 _STRESS_CACHE = None
 _MATRIX_CACHE = None
-
+_KILLER_CACHE = None
 
 def _unwrap(obj):
-    """Return the underlying async coroutine function from a @cocotb.test() or @cocotb.parametrize() wrapper."""
     if hasattr(obj, "test_template"):
         obj = obj.test_template
     return getattr(obj, "func", obj)
 
-
 def _get_stress_reference():
-    """Assemble lanes23_stress.chio and compute exact expected RX outputs on ChronIOISS once."""
     global _STRESS_CACHE
     if _STRESS_CACHE is not None:
         return _STRESS_CACHE
@@ -72,16 +73,13 @@ def _get_stress_reference():
     _STRESS_CACHE = (prog, exp_rx)
     return _STRESS_CACHE
 
-
 async def test_lanes23_and_link_stress(dut):
-    """4-lane stress: CRC-32/16/8/5, 4-state Miller, L2/L3 full ISA, uio[7:0], .at, TMO, IRQ, READ_IMEM."""
     prog, exp_rx = _get_stress_reference()
     drv = CrvDriver(dut, ChronIOInterface(dut))
     chip = drv.chip
     await chip.reset()
     await drv.write_imem(prog.words, 0)
 
-    # Exercise upper SRAM address bits + Host SPI READ_IMEM (0x02)
     await drv.write_imem(_STRESS_HIGH_WORDS, addr=0x3F0)
     rb = await drv.read_imem(0x3F0, len(_STRESS_HIGH_WORDS))
     assert rb == _STRESS_HIGH_WORDS, f"READ_IMEM mismatch at 0x3F0: {rb} != {_STRESS_HIGH_WORDS}"
@@ -130,9 +128,7 @@ async def test_lanes23_and_link_stress(dut):
     assert saw_irq, "L3 IRQ did not assert uo[1]"
     assert irq_after_clear == 0, "READ_STATUS did not clear host IRQ on uo[1]"
 
-
 def _get_matrix_reference():
-    """Assemble full_matrix.chio and compute exact expected RX outputs on ChronIOISS once."""
     global _MATRIX_CACHE
     if _MATRIX_CACHE is not None:
         return _MATRIX_CACHE
@@ -155,9 +151,7 @@ def _get_matrix_reference():
     _MATRIX_CACHE = (prog, exp_rx)
     return _MATRIX_CACHE
 
-
 async def test_full_matrix(dut):
-    """Synthetic RTL stress test targeting all 6 escaping mutation-test gaps."""
     prog, exp_rx = _get_matrix_reference()
     drv = CrvDriver(dut, ChronIOInterface(dut))
     chip = drv.chip
@@ -165,8 +159,7 @@ async def test_full_matrix(dut):
     await drv.write_imem(prog.words, 0)
     for w in _MATRIX_L1_TX:
         await drv.push_tx(1, w)
-    # Align TIME into [0x8800, 0xD000] AFTER write_imem (which wraps 16-bit TIME)
-    # so bit 15 of TSTAMP is guaranteed 1 on all 4 lanes.
+    # Place TIME in [0x8800, 0xD000] after write_imem so TSTAMP bit 15 is 1 on all lanes.
     cur = chip.cycle & 0xFFFF
     if cur < 0x8800:
         await chip.tick(0x8800 - cur)
@@ -180,7 +173,7 @@ async def test_full_matrix(dut):
 
     with chip.with_hook(wire):
         await chip.start_lanes(prog, 0, 1, 2, 3)
-        # Wait for L0 to halt before popping so L0's RX_LVL polling loops see all 3 link words.
+        # Wait for L0 halt before popping so its RX_LVL polling sees all 3 link words.
         assert await drv.wait_lane_halt(0, max_polls=400, step=32), "full_matrix L0 halt timeout"
         got = [
             await chip.pop_rx_many(l, len(exp_rx[l]), max_polls=500, step=16, label=f"matrix_L{l}")
@@ -202,6 +195,56 @@ async def test_full_matrix(dut):
         assert (got[l][1] & 0x8000) != 0, f"full_matrix L{l} TSTAMP MSB=0: {got[l][1]:#06x}"
         assert got[l][2] == 0, f"full_matrix L{l} LATE set: {got[l][2]:#06x}"
 
+def _get_killer_reference():
+    global _KILLER_CACHE
+    if _KILLER_CACHE is not None:
+        return _KILLER_CACHE
+    prog = assemble_file(KILLER_CHIO)
+    iss = ChronIOISS()
+    iss.load(prog.words)
+    for l in (1, 2, 3, 0):
+        iss.enable_lane(l, prog.lane_pcs[l])
+    for _ in range(60000):
+        iss.step_cycle()
+        if all(ln.halted for ln in iss.lanes):
+            break
+    assert all(ln.halted for ln in iss.lanes), "survivor_killer.chio did not halt on ISS"
+    exp_rx = [list(ln.rx_fifo) for ln in iss.lanes]
+    _KILLER_CACHE = (prog, exp_rx)
+    return _KILLER_CACHE
+
+async def test_survivor_killer(dut):
+    prog, exp_rx = _get_killer_reference()
+    drv = CrvDriver(dut, ChronIOInterface(dut))
+    chip = drv.chip
+    await chip.reset()
+    await drv.write_imem(prog.words, 0)
+
+    seen_oe_hi = 0
+    seen_out_hi = 0
+    seen_out_lo = 0
+
+    def wire(c: ChronIODriver) -> None:
+        nonlocal seen_oe_hi, seen_out_hi, seen_out_lo
+        oe, out = c.uio_oe, c.uio_out
+        seen_oe_hi |= oe
+        seen_out_hi |= out & oe
+        seen_out_lo |= (~out) & oe
+
+    with chip.with_hook(wire):
+        await chip.start_lanes(prog, 1, 2, 3, 0)
+        got = [
+            await chip.pop_rx_many(l, len(exp_rx[l]), max_polls=600, step=32, label=f"killer_L{l}")
+            for l in range(4)
+        ]
+
+    for l in range(4):
+        assert got[l] == exp_rx[l], (
+            f"survivor_killer L{l} mismatch: {[hex(x) for x in got[l]]} != {[hex(x) for x in exp_rx[l]]}"
+        )
+    assert seen_oe_hi == 0xFF, f"survivor_killer uio_oe did not hit all bits: {seen_oe_hi:#04x}"
+    assert seen_out_hi == 0xFF, f"survivor_killer uio_out did not hit all 1s: {seen_out_hi:#04x}"
+    assert seen_out_lo == 0xFF, f"survivor_killer uio_out did not hit all 0s: {seen_out_lo:#04x}"
 
 def _read_mutations(path: Path) -> list[tuple[int, str]]:
     muts: list[tuple[int, str]] = []
@@ -213,39 +256,39 @@ def _read_mutations(path: Path) -> list[tuple[int, str]]:
         muts.append((int(idx_s), desc))
     return muts
 
-
 def _tier_checks(tier: str):
-    """Return (per_test_timeout_ms, list of (label, seed_override, fn))."""
     if tier == "t1":
         return 8, [
-            ("read_id", None, lambda d: _unwrap(kdir.test_read_id)(d)),
+            ("read_id", None, lambda d: _unwrap(pser.test_read_id)(d)),
             ("lanes23_stress", None, test_lanes23_and_link_stress),
             ("full_matrix", None, test_full_matrix),
-            ("uart_1mbaud", None, lambda d: _unwrap(kdir.test_uart_1mbaud)(d)),
-            ("spi_mode0", None, lambda d: _unwrap(kdir.test_spi_ctrl_and_target)(d, 0)),
-            ("i2c_400khz", None, lambda d: _unwrap(kdir.test_i2c_400khz_ctrl_and_target)(d)),
+            ("uart_1mbaud", None, lambda d: _unwrap(pser.test_uart_1mbaud)(d)),
+            ("spi_mode0", None, lambda d: _unwrap(pser.test_spi_ctrl_and_target)(d, 0)),
+            ("i2c_400khz", None, lambda d: _unwrap(pser.test_i2c_400khz_ctrl_and_target)(d)),
             ("crv_datapath", "1", lambda d: _unwrap(crv_tb.test_crv_datapath_isa)(d)),
             ("crv_ctrl_flow", "1", lambda d: _unwrap(crv_tb.test_crv_control_flow)(d)),
         ]
     if tier == "t2":
         return 25, [
+            ("survivor_killer", None, test_survivor_killer),
+            ("crv_isa_closure", None, lambda d: _unwrap(crv_tb.test_crv_isa_closure)(d)),
             ("lanes23_stress", None, test_lanes23_and_link_stress),
             ("full_matrix", None, test_full_matrix),
-            ("usart", None, lambda d: _unwrap(edir.test_usart)(d)),
-            ("i2s", None, lambda d: _unwrap(edir.test_i2s)(d)),
-            ("ws2818", None, lambda d: _unwrap(edir.test_ws2818)(d)),
-            ("usb_fs", None, lambda d: _unwrap(edir.test_usb_fs_12mbps)(d)),
-            ("nes", None, lambda d: _unwrap(edir.test_nes)(d)),
-            ("ethernet_10mbps", None, lambda d: _unwrap(kdir.test_ethernet_10base_t_10mbps)(d)),
-            ("usb_ls", None, lambda d: _unwrap(kdir.test_usb_ls_1p5mbps)(d)),
-            ("can_1mbps", None, lambda d: _unwrap(kdir.test_can_1mbps)(d)),
-            ("spi_mode1", None, lambda d: _unwrap(kdir.test_spi_ctrl_and_target)(d, 1)),
-            ("spi_mode2", None, lambda d: _unwrap(kdir.test_spi_ctrl_and_target)(d, 2)),
-            ("spi_mode3", None, lambda d: _unwrap(kdir.test_spi_ctrl_and_target)(d, 3)),
-            ("jtag", None, lambda d: _unwrap(kdir.test_jtag)(d)),
-            ("swd", None, lambda d: _unwrap(kdir.test_swd)(d)),
-            ("ps2", None, lambda d: _unwrap(kdir.test_ps2)(d)),
-            ("concurrent_4", None, lambda d: _unwrap(edir.test_concurrent_4_lanes)(d)),
+            ("usart", None, lambda d: _unwrap(pser.test_usart)(d)),
+            ("i2s", None, lambda d: _unwrap(paudio.test_i2s)(d)),
+            ("ws2818", None, lambda d: _unwrap(ppulse.test_ws2818)(d)),
+            ("usb_fs", None, lambda d: _unwrap(pnet.test_usb_fs_12mbps)(d)),
+            ("nes", None, lambda d: _unwrap(pctrl.test_nes)(d)),
+            ("ethernet_10mbps", None, lambda d: _unwrap(pnet.test_ethernet_10base_t_10mbps)(d)),
+            ("usb_ls", None, lambda d: _unwrap(pnet.test_usb_ls_1p5mbps)(d)),
+            ("can_1mbps", None, lambda d: _unwrap(pnet.test_can_1mbps)(d)),
+            ("spi_mode1", None, lambda d: _unwrap(pser.test_spi_ctrl_and_target)(d, 1)),
+            ("spi_mode2", None, lambda d: _unwrap(pser.test_spi_ctrl_and_target)(d, 2)),
+            ("spi_mode3", None, lambda d: _unwrap(pser.test_spi_ctrl_and_target)(d, 3)),
+            ("jtag", None, lambda d: _unwrap(pdbg.test_jtag)(d)),
+            ("swd", None, lambda d: _unwrap(pdbg.test_swd)(d)),
+            ("ps2", None, lambda d: _unwrap(pctrl.test_ps2)(d)),
+            ("concurrent_4", None, lambda d: _unwrap(pconc.test_concurrent_4_lanes)(d)),
             ("crv_timing", "6", lambda d: _unwrap(crv_tb.test_crv_timing_and_wait)(d)),
             ("crv_wrap", "4", lambda d: _unwrap(crv_tb.test_crv_time_wraparound)(d)),
             ("crv_pin_matrix", "4", lambda d: _unwrap(crv_tb.test_crv_pin_matrix)(d)),
@@ -256,7 +299,6 @@ def _tier_checks(tier: str):
             ("crv_ctrl_flow_8", "8", lambda d: _unwrap(crv_tb.test_crv_control_flow)(d)),
         ]
     raise ValueError(f"Unknown MUT_TIER: {tier!r}")
-
 
 @cocotb.test()
 async def test_mutations(dut):
@@ -270,13 +312,12 @@ async def test_mutations(dut):
         wanted = {s.strip() for s in filt.split(",") if s.strip()}
         checks = [c for c in checks if c[0] in wanted]
 
-    # Start ONE shared clock for the entire batch so repeated resets stay clean.
+    # Reuse one clock across the batch so repeated resets don't spawn duplicate drivers.
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     ChronIODriver.start_clock = lambda self, period_ns=10: None
 
-    # Sanity-check unmutated reference (mutsel = 0).
     dut.mutsel.value = 0
-    await with_timeout(_unwrap(kdir.test_read_id)(dut), timeout_time=timeout_ms, timeout_unit="ms")
+    await with_timeout(_unwrap(pser.test_read_id)(dut), timeout_time=timeout_ms, timeout_unit="ms")
 
     results: list[str] = []
     for idx, desc in muts:

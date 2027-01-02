@@ -1,0 +1,68 @@
+// Wiegand-26 Access Control Transmitter (active-low D0/D1, idle 11)
+// Pulse width = 100 us (TPER = 6000 clks @ 60 MHz), inter-bit gap = 500 us (600 us < 1 ms)
+.const TPER 6000
+.pin D0 = uo[2], D1 = uo[3]
+
+.lane 0
+    .pincfg set=D0,D1
+    set pins, {D1=1, D0=1}  // idle HIGH on both lines
+    .set TPER = TPER
+    sync 40                 // 36 clks to first set.at (+4 slack)
+
+    // Word 0: top 16 bits MSB-first
+    pull
+    mov R0, OSR
+    ldi R2, 16
+loop_hi:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z hi_zero
+    set.at pins, {D1=0, D0=1} // pulse D1 low for bit '1'
+    jmp hi_gap
+hi_zero:
+    set.at pins, {D1=1, D0=0} // pulse D0 low for bit '0'
+hi_gap:
+    set.at pins, {D1=1, D0=1}
+    repeat 4 {
+        set.at pins, {D1=1, D0=1}
+    }
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz loop_hi
+
+    // Word 1: remaining 10 bits MSB-first (left-aligned in bits [15:6])
+    pull
+    mov R0, OSR
+    ldi R2, 10
+loop_lo:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z lo_zero
+    set.at pins, {D1=0, D0=1}
+    jmp lo_gap
+lo_zero:
+    set.at pins, {D1=1, D0=0}
+lo_gap:
+    set.at pins, {D1=1, D0=1}
+    repeat 4 {
+        set.at pins, {D1=1, D0=1}
+    }
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz loop_lo
+
+    // End-of-frame idle gap (> 1 ms so bitwidth_ms=1 finalizes 26-bit packet)
+    repeat 16 {
+        set.at pins, {D1=1, D0=1}
+    }
+    wait time
+    ldi R0, 1
+    mov ISR, R0
+    push
+    halt

@@ -1,0 +1,1479 @@
+{
+  "summary": {
+    "total_protocols": 67,
+    "concurrent_demo": true,
+    "sigrok": 48,
+    "ref": 19,
+    "blind": 8,
+    "passed": 67,
+    "failed": 0,
+    "not_run": 0,
+    "timing_pass": 20,
+    "timing_assumed": 21,
+    "timing_no_at": 26,
+    "timing_fail": 0,
+    "lanes_timing_pass": 25,
+    "lanes_timing_assumed": 21,
+    "lanes_timing_no_at": 43,
+    "lanes_timing_fail": 0,
+    "total_files": 71,
+    "read_id_status": "PASS",
+    "rtl_sha256": "9dd508567e295c82c9f8200e6fd32d63b2e8f8c30d838c9acb72e15d296762c4",
+    "frozen_match": true
+  },
+  "protocols": [
+    {
+      "id": "uart",
+      "name": "UART",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/uart.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "115.2k / 1 Mbaud",
+      "status": "PASS",
+      "tper_used": 521,
+      "tper_min": 8,
+      "timing_status": "PASS",
+      "tests": [
+        "test_uart_115200",
+        "test_sigrok_uart_115200",
+        "test_uart_1mbaud",
+        "test_sigrok_uart_1mbaud"
+      ],
+      "note": ""
+    },
+    {
+      "id": "spi",
+      "name": "SPI (Modes 0-3)",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/spi0.chio",
+        "sw/protocols/serial/spi1.chio",
+        "sw/protocols/serial/spi2.chio",
+        "sw/protocols/serial/spi3.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Modes 0-3 Ctrl+Tgt",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_spi_ctrl_and_target/mode=0",
+        "test_spi_ctrl_and_target/mode=1",
+        "test_spi_ctrl_and_target/mode=2",
+        "test_spi_ctrl_and_target/mode=3",
+        "test_sigrok_spi_modes/mode=0",
+        "test_sigrok_spi_modes/mode=1",
+        "test_sigrok_spi_modes/mode=2",
+        "test_sigrok_spi_modes/mode=3"
+      ],
+      "note": ""
+    },
+    {
+      "id": "i2c",
+      "name": "I2C",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/i2c.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "100 / 400 kHz",
+      "status": "PASS",
+      "tper_used": 50,
+      "tper_min": 8,
+      "timing_status": "PASS",
+      "tests": [
+        "test_i2c_400khz_ctrl_and_target",
+        "test_sigrok_i2c_400khz",
+        "test_i2c_100khz_ctrl_and_target"
+      ],
+      "note": ""
+    },
+    {
+      "id": "usart",
+      "name": "USART",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/usart.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "Synchronous UART",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_usart"
+      ],
+      "note": ""
+    },
+    {
+      "id": "qspi",
+      "name": "Quad SPI",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/qspi.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "Fast Read 0xEB",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_qspi"
+      ],
+      "note": ""
+    },
+    {
+      "id": "i3c_sdr",
+      "name": "MIPI I3C SDR",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/i3c_sdr.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "250k OD -> 937.5k PP",
+      "status": "PASS",
+      "tper_used": 32,
+      "tper_min": 22,
+      "timing_status": "PASS",
+      "tests": [
+        "test_i3c_sdr"
+      ],
+      "note": ""
+    },
+    {
+      "id": "iso7816",
+      "name": "ISO/IEC 7816-3",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/iso7816.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "1.875 MHz CLK + T=0",
+      "status": "PASS",
+      "tper_used": 16,
+      "tper_min": 24,
+      "timing_status": "PASS",
+      "tests": [
+        "test_iso7816"
+      ],
+      "note": ""
+    },
+    {
+      "id": "microwire",
+      "name": "Microwire",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/microwire.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "3-wire EEPROM",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_pool_microwire"
+      ],
+      "note": ""
+    },
+    {
+      "id": "mdio",
+      "name": "MDIO Clause 22",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/mdio.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "PHY management",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_pool_mdio"
+      ],
+      "note": ""
+    },
+    {
+      "id": "midi",
+      "name": "MIDI",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/midi.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "31.25 kbaud",
+      "status": "PASS",
+      "tper_used": 1920,
+      "tper_min": 12,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_pool_midi"
+      ],
+      "note": ""
+    },
+    {
+      "id": "dmx512",
+      "name": "DMX512",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/dmx512.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "250 kbaud",
+      "status": "PASS",
+      "tper_used": 240,
+      "tper_min": 16,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_pool_dmx512"
+      ],
+      "note": ""
+    },
+    {
+      "id": "ssi32",
+      "name": "Bosch SSI32",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/ssi32.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "SPI-framed CTRL/ACK",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_pool_ssi32"
+      ],
+      "note": ""
+    },
+    {
+      "id": "sd_spi",
+      "name": "SD Card (SPI)",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/sd_spi.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "CMD0 / CMD8 SPI",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ext_sd_spi"
+      ],
+      "note": ""
+    },
+    {
+      "id": "sd_bus",
+      "name": "SD Card (SD Bus)",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/sd_bus.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "CMD0 / CMD8 + CRC-7",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ext_sd_bus"
+      ],
+      "note": ""
+    },
+    {
+      "id": "sdi12",
+      "name": "SDI-12",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/sdi12.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "1200 baud inv 7E1",
+      "status": "PASS",
+      "tper_used": 25000,
+      "tper_min": 32,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_sdi12"
+      ],
+      "note": ""
+    },
+    {
+      "id": "bus8080",
+      "name": "Intel 8080",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/bus8080.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "8-bit parallel strobe",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ext_bus8080"
+      ],
+      "note": ""
+    },
+    {
+      "id": "lpc",
+      "name": "Intel LPC",
+      "family": "serial",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/serial/lpc.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "4-bit LAD + TAR",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ext_lpc"
+      ],
+      "note": ""
+    },
+    {
+      "id": "usb_ls",
+      "name": "USB Low-Speed",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/usb_ls.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "1.5 Mbps NRZI",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_usb_ls_1p5mbps",
+        "test_sigrok_usb_ls_1p5mbps"
+      ],
+      "note": ""
+    },
+    {
+      "id": "usb_fs",
+      "name": "USB Full-Speed",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/usb_fs.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "12 Mbps NRZI",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_usb_fs_12mbps",
+        "test_sigrok_usb_fs_12mbps"
+      ],
+      "note": ""
+    },
+    {
+      "id": "ethernet",
+      "name": "10BASE-T Ethernet",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/ethernet.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "10 Mbps Manchester",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ethernet_10base_t_10mbps"
+      ],
+      "note": ""
+    },
+    {
+      "id": "can",
+      "name": "CAN",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/can.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "1 Mbps CAN 2.0A",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_can_1mbps",
+        "test_sigrok_can_1mbps"
+      ],
+      "note": ""
+    },
+    {
+      "id": "can_fd",
+      "name": "CAN FD",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/can_fd.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "500k -> 2M BRS",
+      "status": "PASS",
+      "tper_used": 30,
+      "tper_min": 14,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_can_fd"
+      ],
+      "note": "sigrok + ISO 11898-1 CRC-17"
+    },
+    {
+      "id": "hdlc",
+      "name": "HDLC / PPP",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/hdlc.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "5-ones stuff + CCITT",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_hdlc"
+      ],
+      "note": ""
+    },
+    {
+      "id": "usb_pd",
+      "name": "USB Power Delivery",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/usb_pd.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "300 kbps BMC + 4b5b",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ext_usb_pd"
+      ],
+      "note": ""
+    },
+    {
+      "id": "hdmi_cec",
+      "name": "HDMI-CEC",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/hdmi_cec.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Single-wire control",
+      "status": "PASS",
+      "tper_used": 6000,
+      "tper_min": 38,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_hdmi_cec"
+      ],
+      "note": ""
+    },
+    {
+      "id": "knx",
+      "name": "KNX TP1",
+      "family": "network",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/network/knx.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "2-lane contention",
+      "status": "PASS",
+      "tper_used": 1050,
+      "tper_min": 36,
+      "timing_status": "PASS",
+      "tests": [
+        "test_knx"
+      ],
+      "note": ""
+    },
+    {
+      "id": "jtag",
+      "name": "JTAG TAP",
+      "family": "debug",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/debug/jtag.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "IEEE 1149.1",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_jtag",
+        "test_sigrok_jtag"
+      ],
+      "note": ""
+    },
+    {
+      "id": "swd",
+      "name": "ARM SWD",
+      "family": "debug",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/debug/swd.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Turnaround + PAR",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_swd",
+        "test_sigrok_swd"
+      ],
+      "note": ""
+    },
+    {
+      "id": "swim",
+      "name": "STM8 SWIM",
+      "family": "debug",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/debug/swim.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "UM0470 single-wire",
+      "status": "PASS",
+      "tper_used": 48,
+      "tper_min": 32,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_swim"
+      ],
+      "note": "sigrok 0.5.3 swim/pd.py bug"
+    },
+    {
+      "id": "updi",
+      "name": "AVR UPDI",
+      "family": "debug",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/debug/updi.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "115.2k 8E2 HW PAR",
+      "status": "PASS",
+      "tper_used": 521,
+      "tper_min": 16,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_updi"
+      ],
+      "note": ""
+    },
+    {
+      "id": "ws2818",
+      "name": "WS2818 / WS2812B",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/ws2818.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "800 kHz GRB LED",
+      "status": "PASS",
+      "tper_used": 25,
+      "tper_min": 20,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ws2818",
+        "test_sigrok_ws2818"
+      ],
+      "note": ""
+    },
+    {
+      "id": "onewire_link",
+      "name": "1-Wire",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/onewire_link.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Reset + Skip ROM",
+      "status": "PASS",
+      "tper_used": 120,
+      "tper_min": 30,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_pool_onewire"
+      ],
+      "note": ""
+    },
+    {
+      "id": "ir_rc5",
+      "name": "IR RC-5",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/ir_rc5.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Bi-phase Manchester",
+      "status": "PASS",
+      "tper_used": 26670,
+      "tper_min": 24,
+      "timing_status": "PASS",
+      "tests": [
+        "test_pool_ir_rc5"
+      ],
+      "note": ""
+    },
+    {
+      "id": "sirc",
+      "name": "Sony SIRC",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/sirc.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "12-bit pulse-width IR",
+      "status": "PASS",
+      "tper_used": 18000,
+      "tper_min": 24,
+      "timing_status": "PASS",
+      "tests": [
+        "test_sirc"
+      ],
+      "note": ""
+    },
+    {
+      "id": "em4100",
+      "name": "EM4100 RFID",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/em4100.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "64-bit Manchester",
+      "status": "PASS",
+      "tper_used": 15360,
+      "tper_min": 38,
+      "timing_status": "PASS",
+      "tests": [
+        "test_ext_em4100"
+      ],
+      "note": ""
+    },
+    {
+      "id": "iso14443a",
+      "name": "ISO 14443A",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/iso14443a.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "106k Modified Miller",
+      "status": "PASS",
+      "tper_used": 142,
+      "tper_min": 42,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_iso14443a"
+      ],
+      "note": ""
+    },
+    {
+      "id": "qi",
+      "name": "WPC Qi Wireless",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/qi.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Bi-phase mark",
+      "status": "PASS",
+      "tper_used": 15000,
+      "tper_min": 52,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_qi"
+      ],
+      "note": ""
+    },
+    {
+      "id": "morse",
+      "name": "Morse",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/morse.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Timed dit/dah",
+      "status": "PASS",
+      "tper_used": 3000,
+      "tper_min": 12,
+      "timing_status": "PASS",
+      "tests": [
+        "test_pool_morse"
+      ],
+      "note": ""
+    },
+    {
+      "id": "pwm",
+      "name": "PWM",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/pwm.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "100 kHz 20/50/80%",
+      "status": "PASS",
+      "tper_used": 60,
+      "tper_min": 15,
+      "timing_status": "PASS",
+      "tests": [
+        "test_pool_pwm"
+      ],
+      "note": ""
+    },
+    {
+      "id": "dcf77",
+      "name": "DCF77",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/dcf77.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Time-code PWM",
+      "status": "PASS",
+      "tper_used": 30000,
+      "tper_min": 78,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_dcf77"
+      ],
+      "note": "1000x sim scale"
+    },
+    {
+      "id": "dshot",
+      "name": "DShot300",
+      "family": "pulse",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/pulse/dshot.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "Digital ESC + CRC-4",
+      "status": "PASS",
+      "tper_used": 25,
+      "tper_min": 20,
+      "timing_status": "PASS",
+      "tests": [
+        "test_dshot"
+      ],
+      "note": ""
+    },
+    {
+      "id": "i2s",
+      "name": "I2S Stereo",
+      "family": "audio",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/audio/i2s.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "16-bit Philips I2S",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_i2s",
+        "test_sigrok_i2s"
+      ],
+      "note": ""
+    },
+    {
+      "id": "tdm_audio",
+      "name": "TDM Audio",
+      "family": "audio",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/audio/tdm_audio.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "4-ch x 16-bit",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_pool_tdm_audio"
+      ],
+      "note": ""
+    },
+    {
+      "id": "spdif",
+      "name": "S/PDIF",
+      "family": "audio",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/audio/spdif.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Bi-phase mark B/W/M",
+      "status": "PASS",
+      "tper_used": 80,
+      "tper_min": 58,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_pool_spdif"
+      ],
+      "note": ""
+    },
+    {
+      "id": "ps2",
+      "name": "PS/2 Keyboard",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/ps2.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "11-bit odd parity",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_ps2",
+        "test_sigrok_ps2"
+      ],
+      "note": ""
+    },
+    {
+      "id": "nes",
+      "name": "NES Gamepad",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/nes.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Latch + shift",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_nes",
+        "test_sigrok_nes"
+      ],
+      "note": ""
+    },
+    {
+      "id": "n64",
+      "name": "N64 Joybus",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/n64.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "4 us bidirectional",
+      "status": "PASS",
+      "tper_used": 60,
+      "tper_min": 24,
+      "timing_status": "PASS",
+      "tests": [
+        "test_n64"
+      ],
+      "note": ""
+    },
+    {
+      "id": "adb",
+      "name": "Apple Desktop Bus",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/adb.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "800 us Attn + reply",
+      "status": "PASS",
+      "tper_used": 300,
+      "tper_min": 18,
+      "timing_status": "PASS",
+      "tests": [
+        "test_adb"
+      ],
+      "note": ""
+    },
+    {
+      "id": "tm1637",
+      "name": "TM1637",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/tm1637.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "2-wire LED + ACK",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_tm1637"
+      ],
+      "note": ""
+    },
+    {
+      "id": "hd44780",
+      "name": "HD44780 LCD",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/hd44780.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "8-bit parallel LCD",
+      "status": "PASS",
+      "tper_used": 36,
+      "tper_min": 14,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_ext_hd44780"
+      ],
+      "note": ""
+    },
+    {
+      "id": "am230x",
+      "name": "AM230x / DHT22",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/am230x.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "Single-wire sensor",
+      "status": "PASS",
+      "tper_used": 600,
+      "tper_min": 46,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_pool_am230x"
+      ],
+      "note": ""
+    },
+    {
+      "id": "sent",
+      "name": "SAE J2716 SENT",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/sent.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "Automotive nibbles",
+      "status": "PASS",
+      "tper_used": 180,
+      "tper_min": 40,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_sent"
+      ],
+      "note": ""
+    },
+    {
+      "id": "dcc",
+      "name": "NMRA DCC",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/dcc.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "Railway packet",
+      "status": "PASS",
+      "tper_used": 120,
+      "tper_min": 44,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_dcc"
+      ],
+      "note": ""
+    },
+    {
+      "id": "xy2_100",
+      "name": "XY2-100",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/xy2_100.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "2 MHz laser galvo",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_xy2_100"
+      ],
+      "note": ""
+    },
+    {
+      "id": "biss_c",
+      "name": "BiSS-C",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/biss_c.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "Encoder + inv CRC-6",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_biss_c"
+      ],
+      "note": ""
+    },
+    {
+      "id": "mil1553",
+      "name": "MIL-STD-1553B",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/mil1553.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "1 Mbps Manch II",
+      "status": "PASS",
+      "tper_used": 30,
+      "tper_min": 18,
+      "timing_status": "PASS",
+      "tests": [
+        "test_mil1553"
+      ],
+      "note": ""
+    },
+    {
+      "id": "arinc429",
+      "name": "ARINC 429",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/arinc429.chio"
+      ],
+      "checker": "ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "100 kbps bipolar RZ",
+      "status": "PASS",
+      "tper_used": 300,
+      "tper_min": 22,
+      "timing_status": "PASS",
+      "tests": [
+        "test_arinc429"
+      ],
+      "note": ""
+    },
+    {
+      "id": "maple_bus",
+      "name": "SEGA Maple Bus",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/maple_bus.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "2-wire alt CLK/DATA",
+      "status": "PASS",
+      "tper_used": 48,
+      "tper_min": 32,
+      "timing_status": "PASS",
+      "tests": [
+        "test_ext_maple_bus"
+      ],
+      "note": ""
+    },
+    {
+      "id": "gpib",
+      "name": "IEEE-488 GPIB",
+      "family": "devices",
+      "is_protocol": true,
+      "files": [
+        "sw/protocols/devices/gpib.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": false,
+      "rate": "8-bit DIO + DAV/ATN/EOI",
+      "status": "PASS",
+      "tper_used": 36,
+      "tper_min": 12,
+      "timing_status": "PASS",
+      "tests": [
+        "test_ext_gpib"
+      ],
+      "note": ""
+    },
+    {
+      "id": "lin",
+      "name": "LIN 2.0",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/lin.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "19.2 kbaud",
+      "status": "PASS",
+      "tper_used": 3125,
+      "tper_min": 12,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_drand_lin"
+      ],
+      "note": "blind drand #35196645"
+    },
+    {
+      "id": "ir_rc6",
+      "name": "IR RC-6",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/ir_rc6.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "t = 444.4 us",
+      "status": "PASS",
+      "tper_used": 26667,
+      "tper_min": 24,
+      "timing_status": "PASS",
+      "tests": [
+        "test_drand_ir_rc6"
+      ],
+      "note": "blind drand #35196645"
+    },
+    {
+      "id": "dali",
+      "name": "DALI",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/dali.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "1,200 bps Manch",
+      "status": "PASS",
+      "tper_used": 25000,
+      "tper_min": 24,
+      "timing_status": "PASS",
+      "tests": [
+        "test_drand_dali"
+      ],
+      "note": "blind drand #35196645"
+    },
+    {
+      "id": "graycode",
+      "name": "Graycode",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/graycode.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "1.0 us/edge",
+      "status": "PASS",
+      "tper_used": 60,
+      "tper_min": 4,
+      "timing_status": "PASS",
+      "tests": [
+        "test_drand_graycode"
+      ],
+      "note": "blind drand #35196645"
+    },
+    {
+      "id": "ir_nec",
+      "name": "IR NEC",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/ir_nec.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "0.5t = 281.25 us",
+      "status": "PASS",
+      "tper_used": 16875,
+      "tper_min": 28,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_drand_ir_nec"
+      ],
+      "note": "blind drand #35196645"
+    },
+    {
+      "id": "wiegand",
+      "name": "Wiegand-26",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/wiegand.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "100 us / 500 us",
+      "status": "PASS",
+      "tper_used": 6000,
+      "tper_min": 28,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_drand_wiegand"
+      ],
+      "note": "blind drand #35196645 (sync 40)"
+    },
+    {
+      "id": "modbus",
+      "name": "Modbus RTU",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/modbus.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "115.2k + HW CRC-16",
+      "status": "PASS",
+      "tper_used": 521,
+      "tper_min": 16,
+      "timing_status": "ASSUMED",
+      "tests": [
+        "test_drand_modbus"
+      ],
+      "note": "blind drand #35196645 (sync 24)"
+    },
+    {
+      "id": "max7219",
+      "name": "MAX7219",
+      "family": "drand",
+      "is_protocol": true,
+      "files": [
+        "verification/drand/programs/max7219.chio"
+      ],
+      "checker": "sigrok",
+      "independent_sigrok": true,
+      "blind": true,
+      "rate": "16-bit SPI LED",
+      "status": "PASS",
+      "tper_used": null,
+      "tper_min": null,
+      "timing_status": "NO_AT",
+      "tests": [
+        "test_drand_max7219"
+      ],
+      "note": "blind drand #35196645"
+    },
+    {
+      "id": "concurrent",
+      "name": "4-Lane Concurrent",
+      "family": "concurrent",
+      "is_protocol": false,
+      "files": [
+        "sw/protocols/concurrent.chio"
+      ],
+      "checker": "sigrok + ref",
+      "independent_sigrok": false,
+      "blind": false,
+      "rate": "UART+ETH+SPI+I2C",
+      "status": "PASS",
+      "tper_used": 50,
+      "tper_min": 8,
+      "timing_status": "PASS",
+      "tests": [
+        "test_concurrent_4_lanes",
+        "test_sigrok_concurrent_4_lanes"
+      ],
+      "note": "4 lanes simultaneously, LATE=0"
+    }
+  ]
+}

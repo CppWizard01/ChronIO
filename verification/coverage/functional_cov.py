@@ -1,3 +1,5 @@
+"""Functional coverage collector and merger for ChronIO simulations."""
+
 from __future__ import annotations
 
 import atexit
@@ -56,12 +58,9 @@ EXPECTED_BINS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     },
 }
 
-
 def _reverse(table: Dict[str, int]) -> Dict[int, str]:
     return {value: name for name, value in table.items()}
 
-
-# opcode -> (field to decode, coverage group, value -> bin name)
 _NAMED_FIELDS = {
     "ALU": ("fn", "alu_ops", _reverse(ALU_OPS)),
     "BIT": ("fn", "bit_ops", _reverse(BIT_OPS)),
@@ -72,8 +71,7 @@ _NAMED_FIELDS = {
 }
 _HOST_NAMES = _reverse(HOST_SPI_CMDS)
 
-# Corner tables for the shift / IO instructions
-_SHIFT_CNT_BINS = {1: "shift_cnt_1", 0: "shift_cnt_16"}  # cnt 0 encodes 16
+_SHIFT_CNT_BINS = {1: "shift_cnt_1", 0: "shift_cnt_16"}  # cnt=0 encodes 16
 _SHIFT_IO_BINS = {
     "OUT": {1: "autopull", 2: "out_inv"},
     "IN": {1: "autopush", 2: "in_inv"},
@@ -84,20 +82,20 @@ _SER_OPS = {"OUT", "IN", "XCHG"}
 _OUT_PATH_STR = os.environ.get("FUNC_COV_OUT", "").strip()
 _ENABLED = bool(_OUT_PATH_STR)
 _HITS: DefaultDict[str, Counter] = defaultdict(Counter)
-_SEEN_IMEM: Set[Tuple[int, ...]] = set()
+_SEEN_WORDS: Set[int] = set()
 
+def is_enabled() -> bool:
+    return _ENABLED
 
 def _hit(group: str, name: Optional[str], count: int = 1) -> None:
     if _ENABLED and name:
         _HITS[group][name] += count
-
 
 def _field(op: str, operand: int, field_name: str) -> int:
     for name, _msb, lsb, width in OPCODE_FIELDS[op]:
         if name == field_name:
             return (operand >> lsb) & ((1 << width) - 1)
     return 0
-
 
 def _record_instr(op: str, operand: int) -> None:
     _hit("opcodes", op)
@@ -121,38 +119,29 @@ def _record_instr(op: str, operand: int) -> None:
     elif op == "PUSH" and _field(op, operand, "other"):
         _hit("corners", "push_other")
 
-
-def record_imem(words: Sequence[int]) -> None:
-    """Decode 32-bit IMEM words into ISA and corner bins (once per unique program)."""
-    if not _ENABLED or not words:
+def record_exec_word(word: int) -> None:
+    if not _ENABLED:
         return
-    key = tuple(int(w) & 0xFFFFFFFF for w in words)
-    if key in _SEEN_IMEM:
+    w = int(word) & 0xFFFFFFFF
+    if w in _SEEN_WORDS:
         return
-    _SEEN_IMEM.add(key)
-
-    for word in key:
-        instr = unpack_instr(word)
-        op = OPCODE_NAMES.get(instr["opcode"])
-        if op:
-            _record_instr(op, instr["operand"])
-
+    _SEEN_WORDS.add(w)
+    instr = unpack_instr(w)
+    op = OPCODE_NAMES.get(instr["opcode"])
+    if op:
+        _record_instr(op, instr["operand"])
 
 def record_host_cmd(cmd_byte: int) -> None:
     _hit("host_cmds", _HOST_NAMES.get(int(cmd_byte) & 0xFF))
 
-
 def record_lane(lane: int) -> None:
     _hit("lanes", f"L{int(lane) & 0x3}")
-
 
 def record_corner(name: str) -> None:
     _hit("corners", name)
 
-
 def record_cross(name: str) -> None:
     _hit("crosses", name)
-
 
 def flush() -> None:
     if not _ENABLED:
@@ -161,29 +150,23 @@ def flush() -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(_HITS, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-
 if _ENABLED:
     atexit.register(flush)
-
 
 def _read_hits(path: Optional[Path]) -> Dict[str, Dict[str, int]]:
     if path and path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
     return {}
 
-
 def _merge_dicts(a: Dict[str, Dict[str, int]], b: Dict[str, Dict[str, int]]) -> Dict[str, Dict[str, int]]:
     return {g: dict(Counter(a.get(g, {})) + Counter(b.get(g, {}))) for g in set(a) | set(b)}
-
 
 def _group_stats(hits: Dict[str, Dict[str, int]], group: str, bins: Sequence[str]) -> Tuple[int, List[str]]:
     counts = hits.get(group, {})
     missed = [b for b in bins if not counts.get(b)]
     return len(bins) - len(missed), missed
 
-
 def load_and_merge(directed_json: Optional[Path], crv_json: Optional[Path]) -> Dict[str, object]:
-    """Load Directed and CRV JSON coverage files and compute per-tier & merged stats."""
     sources = {"dir": _read_hits(directed_json), "crv": _read_hits(crv_json)}
     sources["merged"] = _merge_dicts(sources["dir"], sources["crv"])
 
@@ -197,6 +180,6 @@ def load_and_merge(directed_json: Optional[Path], crv_json: Optional[Path]) -> D
                 row[f"{name}_hit"] = n_hit
                 totals[name][0] += n_hit
                 totals[name][1] += len(bins)
-            row["missed"] = missed  # from "merged", the last source
+            row["missed"] = missed
             rows.append(row)
     return {"rows": rows, "totals": totals}

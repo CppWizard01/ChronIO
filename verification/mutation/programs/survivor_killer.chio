@@ -1,0 +1,406 @@
+// Targeted mutation-survivor killer for mcy UNCOVERED triage (zero RTL edits).
+// Exercises all 4 lanes sequentially on shared pins (via EVT handshakes) plus:
+//   - Push-pull & open-drain uio[7:0] + uo[7:2] across all 4 lanes
+//   - Both Link lanes (L0, L1): CRCCHKL/H match + single-bit mismatches, cnt=1..16
+//     CRC.REG/CRC.OSR/CRC.ISR sweeps, and upper SERDIV bits (0x1504)
+//   - All 4 lanes: PINCFG0/PINCFG1/TPER/TMO 0x5555/0xAAAA/0xFFFF/0x0000 readbacks
+//     and L0/L1 SERCFG clk_pin 0..15 + CPOL/CPHA/MSB sweeps
+
+.lane 0
+    // --- A0: L0 push-pull + open-drain pin patterns ---
+    .set PINDIRS = 0x00FF
+    .set PINS = 0xAA55
+    nop [2]
+    .set PINS = 0x55AA
+    nop [2]
+    .set PINS = 0xFFFC
+    nop [2]
+    .set PINS = 0x0000
+    nop [2]
+    .set PINDIRS = 0xFFFF
+    .set PINS = 0xAA00
+    nop [2]
+    .set PINS = 0x5500
+    nop [2]
+    .set PINS = 0x0000
+    .set PINDIRS = 0x0000
+    sig 0
+
+    // --- B0: L0 CRC-32 cnt sweep + CRCCHKL/CRCCHKH positive & single-bit negative ---
+    ldi R5, 0
+    .lccfg crc32
+    .set POLYL = 0x8320
+    .set POLYH = 0xEDB8
+    crc.rst
+    ldi R1, 0xA55A
+    crc.reg R1, 1
+    crc.reg R1, 2
+    crc.reg R1, 3
+    crc.reg R1, 5
+    crc.reg R1, 7
+    ldi R1, 0x5AA5
+    crc.reg R1, 9
+    crc.reg R1, 11
+    crc.reg R1, 13
+    crc.reg R1, 15
+    crc.reg R1, 16
+    mov OSR, R1
+    crc.osr 16
+    ldi R1, 0x1234
+    mov ISR, R1
+    crc.isr 16
+    mov R2, CRCL
+    mov R3, CRCH
+    xor R5, R5, R2
+    add R5, R5, R3
+    mov CRCCHKL, R2
+    mov CRCCHKH, R3
+    crc.chk
+    mov R4, STATUS
+    xor R5, R5, R4
+    // Flip CRCCHKH bit 0 (must fail CRCOK)
+    xor R4, R3, 1
+    mov CRCCHKH, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+    // Flip CRCCHKH bit 14 (must fail CRCOK)
+    ldi R4, 0x4000
+    xor R4, R3, R4
+    mov CRCCHKH, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+    // Restore CRCCHKH, flip CRCCHKL bit 0 & bit 15
+    mov CRCCHKH, R3
+    xor R4, R2, 1
+    mov CRCCHKL, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+    ldi R4, 0x8000
+    xor R4, R2, R4
+    mov CRCCHKL, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+
+    // --- C0: L0 upper SERDIV bits (5380 clks/bit -> 1-bit TX) ---
+    .set SERDIV = 0x1504
+    mov R4, SERDIV
+    xor R5, R5, R4
+    .set PINCFG0 = 0x0200
+    .set PINDIRS = 0x0000
+    ldi R1, 0x0001
+    mov OSR, R1
+    out.ser pins, 1
+    wait ser
+    mov R4, STATUS
+    xor R5, R5, R4
+    .set SERDIV = 4
+
+    // --- D0: L0 SFR bit patterns + SERCFG sweep ---
+    ldi R1, 0x5555
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    xor R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    xor R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    xor R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    xor R5, R5, R4
+    ldi R1, 0xAAAA
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    add R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    add R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    add R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    add R5, R5, R4
+    ldi R1, 0x08
+    repeat 16 {
+        mov SERCFG, R1
+        mov R4, SERCFG
+        rol R5, R5, 1
+        xor R5, R5, R4
+        add R1, R1, 0x10
+    }
+    ldi R1, 0x0F
+    mov SERCFG, R1
+    mov R4, SERCFG
+    xor R5, R5, R4
+    mov ISR, R5
+    push
+    halt
+
+.lane 1
+    wait evt 0
+    // --- A1: L1 push-pull + open-drain pin patterns ---
+    .set PINDIRS = 0x00FF
+    .set PINS = 0xAA55
+    nop [2]
+    .set PINS = 0x55AA
+    nop [2]
+    .set PINS = 0xFFFC
+    nop [2]
+    .set PINS = 0x0000
+    nop [2]
+    .set PINDIRS = 0xFFFF
+    .set PINS = 0xAA00
+    nop [2]
+    .set PINS = 0x5500
+    nop [2]
+    .set PINS = 0x0000
+    .set PINDIRS = 0x0000
+    sig 1
+
+    // --- B1: L1 CRC-32 cnt sweep + CRCCHKL/CRCCHKH positive & single-bit negative ---
+    ldi R5, 0
+    .lccfg crc32
+    .set POLYL = 0x8320
+    .set POLYH = 0xEDB8
+    crc.rst
+    ldi R1, 0xA55A
+    crc.reg R1, 1
+    crc.reg R1, 2
+    crc.reg R1, 3
+    crc.reg R1, 5
+    crc.reg R1, 7
+    ldi R1, 0x5AA5
+    crc.reg R1, 9
+    crc.reg R1, 11
+    crc.reg R1, 13
+    crc.reg R1, 15
+    crc.reg R1, 16
+    mov OSR, R1
+    crc.osr 16
+    ldi R1, 0x1234
+    mov ISR, R1
+    crc.isr 16
+    mov R2, CRCL
+    mov R3, CRCH
+    xor R5, R5, R2
+    add R5, R5, R3
+    mov CRCCHKL, R2
+    mov CRCCHKH, R3
+    crc.chk
+    mov R4, STATUS
+    xor R5, R5, R4
+    xor R4, R3, 1
+    mov CRCCHKH, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+    ldi R4, 0x4000
+    xor R4, R3, R4
+    mov CRCCHKH, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+    mov CRCCHKH, R3
+    xor R4, R2, 1
+    mov CRCCHKL, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+    ldi R4, 0x8000
+    xor R4, R2, R4
+    mov CRCCHKL, R4
+    crc.chk
+    mov R4, STATUS
+    rol R5, R5, 1
+    xor R5, R5, R4
+
+    // --- C1: L1 upper SERDIV bits ---
+    .set SERDIV = 0x1504
+    mov R4, SERDIV
+    xor R5, R5, R4
+    .set PINCFG0 = 0x0200
+    .set PINDIRS = 0x0000
+    ldi R1, 0x0001
+    mov OSR, R1
+    out.ser pins, 1
+    wait ser
+    mov R4, STATUS
+    xor R5, R5, R4
+    .set SERDIV = 4
+
+    // --- D1: L1 SFR bit patterns + SERCFG sweep ---
+    ldi R1, 0x5555
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    xor R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    xor R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    xor R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    xor R5, R5, R4
+    ldi R1, 0xAAAA
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    add R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    add R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    add R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    add R5, R5, R4
+    ldi R1, 0x08
+    repeat 16 {
+        mov SERCFG, R1
+        mov R4, SERCFG
+        rol R5, R5, 1
+        xor R5, R5, R4
+        add R1, R1, 0x10
+    }
+    ldi R1, 0x0F
+    mov SERCFG, R1
+    mov R4, SERCFG
+    xor R5, R5, R4
+    mov ISR, R5
+    push
+    halt
+
+.lane 2
+    wait evt 1
+    // --- A2: L2 push-pull + open-drain pin patterns ---
+    .set PINDIRS = 0x00FF
+    .set PINS = 0xAA55
+    nop [2]
+    .set PINS = 0x55AA
+    nop [2]
+    .set PINS = 0xFFFC
+    nop [2]
+    .set PINS = 0x0000
+    nop [2]
+    .set PINDIRS = 0xFFFF
+    .set PINS = 0xAA00
+    nop [2]
+    .set PINS = 0x5500
+    nop [2]
+    .set PINS = 0x0000
+    .set PINDIRS = 0x0000
+    sig 2
+
+    // --- D2: L2 SFR bit patterns + in_base 0..15 sweep ---
+    ldi R5, 0
+    ldi R1, 0x5555
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    xor R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    xor R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    xor R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    xor R5, R5, R4
+    ldi R1, 0xAAAA
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    add R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    add R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    add R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    add R5, R5, R4
+    ldi R1, 0x00
+    repeat 16 {
+        mov PINCFG0, R1
+        mov R4, PINCFG0
+        rol R5, R5, 1
+        xor R5, R5, R4
+        add R1, R1, 0x10
+    }
+    mov ISR, R5
+    push
+    halt
+
+.lane 3
+    wait evt 2
+    // --- A3: L3 push-pull + open-drain pin patterns ---
+    .set PINDIRS = 0x00FF
+    .set PINS = 0xAA55
+    nop [2]
+    .set PINS = 0x55AA
+    nop [2]
+    .set PINS = 0xFFFC
+    nop [2]
+    .set PINS = 0x0000
+    nop [2]
+    .set PINDIRS = 0xFFFF
+    .set PINS = 0xAA00
+    nop [2]
+    .set PINS = 0x5500
+    nop [2]
+    .set PINS = 0x0000
+    .set PINDIRS = 0x0000
+
+    // --- D3: L3 SFR bit patterns + in_base 0..15 sweep ---
+    ldi R5, 0
+    ldi R1, 0x5555
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    xor R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    xor R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    xor R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    xor R5, R5, R4
+    ldi R1, 0xAAAA
+    mov PINCFG0, R1
+    mov R4, PINCFG0
+    add R5, R5, R4
+    mov PINCFG1, R1
+    mov R4, PINCFG1
+    add R5, R5, R4
+    mov TPER, R1
+    mov R4, TPER
+    add R5, R5, R4
+    mov TMO, R1
+    mov R4, TMO
+    add R5, R5, R4
+    ldi R1, 0x00
+    repeat 16 {
+        mov PINCFG0, R1
+        mov R4, PINCFG0
+        rol R5, R5, 1
+        xor R5, R5, R4
+        add R1, R1, 0x10
+    }
+    mov ISR, R5
+    push
+    halt

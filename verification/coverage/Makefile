@@ -1,22 +1,12 @@
-ROOT          := $(abspath ../..)
-SIM           := verilator
-TOPLEVEL_LANG := verilog
-TOPLEVEL      := tt_um_chronio
-SIM_BUILD     := $(ROOT)/build/coverage_cocotb
-SEEDS         ?= 15
+COCOTB_TEST_MODULES := test_serial,test_network,test_debug,test_pulse,test_audio,test_control,test_concurrent
+COV := 1
+include ../common/sim.mk
+
+SEEDS ?= 15
 export SEEDS
-
-VERILOG_SOURCES := \
-	$(ROOT)/src/sram_bb.v \
-	$(ROOT)/src/project.v \
-	$(ROOT)/test/sram_model/RM_IHPSG13_1P_1024x32_c2_bm_bist.v \
-	$(ROOT)/test/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v
-
-EXTRA_ARGS += -Wno-fatal -Wno-DECLFILENAME -DFUNCTIONAL -DSIM --coverage-line --coverage-toggle $(CURDIR)/coverage.vlt
-export PYTHONPATH := $(ROOT):$(ROOT)/verification/directed:$(ROOT)/verification/crv:$(PYTHONPATH)
+export PYTHONPATH := $(ROOT):$(ROOT)/verification/protocols:$(ROOT)/verification/random:$(PYTHONPATH)
 
 .DEFAULT_GOAL := coverage
-
 include $(shell cocotb-config --makefiles)/Makefile.sim
 
 .PHONY: coverage
@@ -25,7 +15,7 @@ coverage:
 	rm -f data/directed.dat data/crv.dat data/merged.dat data/func_directed.json data/func_crv.json
 	rm -rf report/annotated
 	FUNC_COV_OUT=$(CURDIR)/data/func_directed.json \
-		$(MAKE) sim COCOTB_TEST_MODULES=known_prot_dir_tb,extra_prot_dir_tb \
+		$(MAKE) sim COCOTB_TEST_MODULES=test_serial,test_network,test_debug,test_pulse,test_audio,test_control,test_concurrent \
 		SIM_ARGS="+verilator+coverage+file+$(CURDIR)/data/directed.dat"
 	FUNC_COV_OUT=$(CURDIR)/data/func_crv.json \
 		$(MAKE) sim COCOTB_TEST_MODULES=crv_tb \

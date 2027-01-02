@@ -1,0 +1,23 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 6
+cover: mode cover
+cover: depth 125
+
+[engines]
+prove: abc pdr
+cover: smtbmc bitwuzla
+
+[script]
+read -formal chronio_host_spi.v
+prove: read -formal host_spi_formal.sv
+cover: read -formal -DFAST_COVER host_spi_formal.sv
+prep -top host_spi_formal
+
+[files]
+../../build/formal/chronio_host_spi.v
+host_spi_formal.sv

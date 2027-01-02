@@ -1,0 +1,23 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 4
+cover: mode cover
+cover: depth 10
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read -formal chronio_timebase_global.v
+read -formal chronio_timebase_port.v
+read -formal timebase_formal.sv
+prep -top timebase_formal
+
+[files]
+../../build/formal/chronio_timebase_global.v
+../../build/formal/chronio_timebase_port.v
+timebase_formal.sv
