@@ -3,17 +3,27 @@ name: site
 on:
   workflow_dispatch:
   push:
+    branches: ["main"]
     paths:
       - "site/**"
       - "docs/diagrams/**"
       - "sw/**"
-      - "audio/*.wav"
+      - "audio/*.mp3"
       - "verification/protocols/waveforms/*.png"
       - "verification/margins/*/*.png"
       - "signoff/tt_um_chronio_render.png"
       - "verification/results.json"
       - "scripts/build_site.py"
       - ".github/workflows/site.yaml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build-site:
@@ -38,8 +48,21 @@ jobs:
       - name: Verify playground sync
         run: python3 -m pytest -q test/test_playground_sync.py
 
-      - name: Upload built site artifact
-        uses: actions/upload-artifact@v4
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: chronio-site
           path: site/
+
+  deploy:
+    needs: build-site
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
