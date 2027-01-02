@@ -90,6 +90,36 @@ let emit_line_codec () =
   let module C = Circuit.With_interface (Line_codec.I) (Line_codec.O) in
   Rtl.print Verilog (C.create_exn ~name:"chronio_line_codec" Line_codec.create)
 
+let emit_regfile () =
+  let module C = Circuit.With_interface (Regfile.I) (Regfile.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_regfile" Regfile.create)
+
+let emit_ctx () =
+  let module C = Circuit.With_interface (Ctx.I) (Ctx.O) in
+  Rtl.print Verilog (C.create_exn ~name:"chronio_ctx" Ctx.create)
+
+let emit_gpio_ctrl () =
+  let open Signal in
+  let i : _ Gpio_ctrl.I.t = {
+    clk         = input "clk" 1;
+    rst         = input "rst" 1;
+    ui_in       = input "ui_in" 8;
+    uio_in      = input "uio_in" 8;
+    lane_out    = [ input "lane_out_0" 16; input "lane_out_1" 16; input "lane_out_2" 16; input "lane_out_3" 16 ];
+    lane_dir    = [ input "lane_dir_0" 16; input "lane_dir_1" 16; input "lane_dir_2" 16; input "lane_dir_3" 16 ];
+    spi_miso    = input "spi_miso" 1;
+    spi_miso_oe = input "spi_miso_oe" 1;
+    host_irq    = input "host_irq" 1;
+  } in
+  let o = Gpio_ctrl.create i in
+  Rtl.print Verilog (Circuit.create_exn ~name:"chronio_gpio_ctrl" [
+    output "pins_in"   o.pins_in;
+    output "pins_prev" o.pins_prev;
+    output "uo_out"    o.uo_out;
+    output "uio_out"   o.uio_out;
+    output "uio_oe"    o.uio_oe;
+  ])
+
 let emit_top () =
   let module C = Circuit.With_interface (Tt_um_chronio.I) (Tt_um_chronio.O) in
   Stdio.print_endline "`default_nettype none";
@@ -116,8 +146,11 @@ let () =
   | "shift" -> emit_shift ()
   | "wait" -> emit_wait ()
   | "line_codec" -> emit_line_codec ()
+  | "regfile" -> emit_regfile ()
+  | "ctx" -> emit_ctx ()
+  | "gpio_ctrl" -> emit_gpio_ctrl ()
   | other ->
     Printf.eprintf
-      "Unknown target: %s (expected: top | alu | decode | jump | crc | host_spi | fifo | timebase_global | timebase_port | shift | wait | line_codec)\n"
+      "Unknown target: %s (expected: top | alu | decode | jump | crc | host_spi | fifo | timebase_global | timebase_port | shift | wait | line_codec | regfile | ctx | gpio_ctrl)\n"
       other;
     exit 1

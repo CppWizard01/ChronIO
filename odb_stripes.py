@@ -32,13 +32,10 @@ import click
 import odb
 from reader import click_odb
 
-
 SRAM_PINS = {"VPWR": ("VDD!", "VDDARRAY!"), "VGND": ("VSS!",)}   # IHP SRAM macro power pins
-
 
 def is_sram(master):
     return master.findMTerm("VDD!") is not None and master.findMTerm("VSS!") is not None
-
 
 @click.command()
 @click.option("--layer", default="Metal4", help="Vertical PDN layer of the tile")
@@ -634,7 +631,6 @@ def extend(reader, layer, sram_layer, clearance_um, stack_pitch, pin_face_margin
                                 stacks += 1
             print(f"[INFO] {net_name}: {stacks} via stacks from the {layer} stripes down to the SRAM {sram_layer} columns")
         tidy(net_name, swire, bpin, rails)
-
 
 if __name__ == "__main__":
     extend()

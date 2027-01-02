@@ -18,7 +18,6 @@ from librelane.steps.odb import OdbpyStep
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-
 @Step.factory.register()
 class ExtendPowerStripes(OdbpyStep):
     id = "Project.ExtendPowerStripes"

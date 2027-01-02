@@ -1,30 +1,18 @@
-# Hardware Freeze Signoff (`3ace70f`)
+# Physical Signoff Files (`signoff/`)
 
-LibreLane signoff reports for the frozen **60 MHz** `tt_um_chronio` tapeout candidate (`IHP SG13CMOS5L`, `8×4` Tiny Tapeout tiles, workflow run `50648136255`).
+> Full physical design write-up, multi-corner STA summary, power breakdown, SRAM PDN details, and DRV/overlap caveats live in **[`docs/PHYSICAL_DESIGN.md`](../docs/PHYSICAL_DESIGN.md)**.
 
-| Check / Metric | Result |
-|---|---|
-| **Setup (`nom_slow`, 1.08 V, 125 °C)** | `+0.305 ns` (**61.11 MHz**), `0` violations |
-| **Setup (`nom_typ`, 1.20 V, 25 °C)** | `+6.272 ns` (**96.18 MHz**), `0` violations |
-| **Setup (`nom_fast`, 1.32 V, −40 °C)** | `+9.868 ns` (**147.01 MHz**), `0` violations |
-| **Hold (`nom_fast`, worst corner)** | `+0.0416 ns` (`41.6 ps`), `0` violations |
-| **Detailed Route DRC** | `0` |
-| **Netgen LVS** | `0` errors (`0` device/net/pin/property mismatches) |
-| **Antennas** | `0` violations (`211` antenna cells / `74` diodes) |
-| **Disconnected Pins** | `0` |
-| **Area & Utilization** | `61.08%` (`43,043` stdcells + `1` `1024×32` SRAM macro on `1.225 mm²`) |
-| **Power (`nom_typ` @ 60 MHz)** | `20.09 mW` (`16.34 mW` internal, `3.71 mW` switching, `32.8 µW` leakage) |
+## Tracked Files
 
-## Tracked Reports (`signoff/`)
-- `commit_id.json` — exact workflow and commit metadata (`3ace70f`)
-- `metrics.json` — full LibreLane metrics dump
-- `sta_summary.rpt` — post-RCX multi-corner timing & DRV summary
-- `power_typ.rpt` — typical-corner power breakdown
-- `manufacturability.rpt` — antenna / LVS summary
-- `lvs.netgen.rpt` — Netgen LVS comparison report
-- `tt_um_chronio_render.png` — LibreLane layout render
+- `metrics.json` — LibreLane metrics dump for the frozen 60 MHz `tt_um_chronio` run.
+- `sta_summary.rpt` — Post-RCX multi-corner OpenSTA timing summary.
+- `power_typ.rpt` — Typical-corner (`1.20 V`, `25 °C`) power report at `60 MHz`.
+- `lvs.netgen.rpt` — Netgen LVS comparison report.
+- `manufacturability.rpt` — Antenna and LVS pass summary.
+- `tt_um_chronio_render.png` — Physical layout render.
+- `commit_id.json` — Earlier workflow metadata (the local hardening log bundle did not emit an updated `commit_id.json`).
 
-## Local-Only Large Artifacts (Gitignored)
-Large binaries and netlists are staged locally in gitignored paths:
-- `runs/wokwi/final/` — `gds/tt_um_chronio.gds`, `def/tt_um_chronio.def`, `nl/tt_um_chronio.nl.v`, `pnl/tt_um_chronio.pnl.v`, `sdf/`, `lib/`, `sdc/`, `lef/`, `metrics.*`, `render/`
-- `test/gate_level_netlist.v` — post-PnR netlist used by `test/Makefile` (`GATES=yes`)
+## Local-Only Artifacts (Gitignored)
+
+- `runs/wokwi/final/` — GDS, DEF, netlists, SDF, LIB, SDC, LEF, and renders.
+- `test/gate_level_netlist.v` — Frozen post-PnR netlist (SHA-256 `1a2694c83c802738d8e733f2a25a1e37cef4af8719f82bbc654d7a85f3dd5c3f`).

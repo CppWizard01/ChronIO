@@ -1,0 +1,51 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build pinned verification image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: verify
+          load: true
+          tags: chronio-verify:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run one-command verification (make verify)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            chronio-verify:ci \
+            make verify JOBS=4
+
+      - name: Check results table sync
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            chronio-verify:ci \
+            python3 scripts/gen_results.py --check
+
+      - name: Upload verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronio-verify-results
+          path: |
+            verification/results.json
+            docs/RESULTS.md

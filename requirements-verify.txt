@@ -1,0 +1,6 @@
+# Pinned Python dependencies for reproducible `make verify` runs.
+cocotb==2.0.1
+pytest==8.4.2
+PyYAML==6.0.3
+cocotbext-spi==0.6.2
+cocotbext-uart==0.1.4

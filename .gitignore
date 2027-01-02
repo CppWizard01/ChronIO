@@ -33,3 +33,28 @@ test/gate_level_netlist.v
 
 # Local Drafts
 sv_drafts/
+
+# --- verification output (regenerable) ---
+verification/coverage/data/
+verification/coverage/report/annotated/
+verification/**/waves/*.vcd
+verification/**/waves/*.fst
+verification/formal/*_prove/
+verification/formal/*_cover/
+verification/**/results.xml
+*.sqlite
+verification/mutation/database/
+verification/mutation/tasks/
+audio/chronio_bgm_score.json
+
+# --- website generated copies (run `make site` / `python3 scripts/build_site.py`) ---
+site/py/asm.py
+site/py/chio.py
+site/py/chio_timing.py
+site/py/chronio_isa.py
+site/py/chronio_iss.py
+site/py/examples/*.chio
+site/assets/diagrams/
+site/assets/img/
+site/assets/audio/
+site/assets/results.json

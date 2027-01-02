@@ -1,0 +1,45 @@
+name: site
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "site/**"
+      - "docs/diagrams/**"
+      - "sw/**"
+      - "audio/*.wav"
+      - "verification/protocols/waveforms/*.png"
+      - "verification/margins/*/*.png"
+      - "signoff/tt_um_chronio_render.png"
+      - "verification/results.json"
+      - "scripts/build_site.py"
+      - ".github/workflows/site.yaml"
+
+jobs:
+  build-site:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install pytest
+        run: pip install pytest
+
+      - name: Stage generated site assets
+        run: |
+          python3 scripts/build_site.py
+          python3 scripts/build_site.py --check
+
+      - name: Verify playground sync
+        run: python3 -m pytest -q test/test_playground_sync.py
+
+      - name: Upload built site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronio-site
+          path: site/
