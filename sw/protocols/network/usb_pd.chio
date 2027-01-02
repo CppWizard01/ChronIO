@@ -1,0 +1,238 @@
+// USB Power Delivery 2.0 (300 kbps BMC + 4b5b Symbol Table + HW IEEE CRC-32)
+// SERDIV = 100 clks/UI @ 60 MHz = exact 1.6667 us UI (300.000 kbps data, 600 kHz transitions)
+//
+// Two-lane cooperating architecture on CC1 = uo[2]:
+//   Lane 0: Pulls [Header, PDO_lo, PDO_hi] from host TX FIFO (e.g. Source_Capabilities
+//           5V 3A: H=0x11A1, PDO=0x0801912C), computes IEEE 802.3 CRC-32 in hardware
+//           (poly 0xEDB88320, ~CRC), sends 5 words to Lane 1, waits for Lane 1 to
+//           pre-fill its TX FIFO, then streams the entire 192-bit BMC packet continuously
+//           via hardware biphase_m line codec (`out.ser.autopull pins, 16`).
+//   Lane 1: On-chip 4b5b symbol table encoder & bit packer. Emits:
+//           - 64-bit alternating preamble (4 x 0xAAAA)
+//           - SOP ordered set (SYNC-1, SYNC-1, SYNC-1, SYNC-2)
+//           - 20 nibbles (Header + PDO + CRC-32, LSB-first) encoded through 4b5b LUT
+//           - EOP (01101) + 3 padding zeros = exact 192 bits (12 x 16-bit words)
+.const DIV 100
+.const POLY_LO 0x8320       // IEEE 802.3 reflected CRC-32: 0xEDB88320
+.const POLY_HI 0xEDB8
+.pin CC = uo[2]
+
+.lane 0 // HW CRC-32 + BMC (biphase_m) continuous streamer
+    .pincfg out=CC set=CC
+    set pins, {CC=0}
+    .set SERDIV = DIV
+    .lccfg two_phase crc32 stream
+    .linecode biphase_m
+    .set POLYL = POLY_LO
+    .set POLYH = POLY_HI
+
+    // Pull Header (16b) + PDO (32b LE: lo, hi) and compute HW CRC-32
+    crc.rst
+    pull
+    mov R1, OSR             // Header
+    pull
+    mov R2, OSR             // PDO lo
+    pull
+    mov R3, OSR             // PDO hi
+    crc.reg R1, 16
+    crc.reg R2, 16
+    crc.reg R3, 16
+    mov.inv R4, CRCL        // IEEE CRC-32 is bit-inverted
+    mov.inv R5, CRCH
+
+    // Hand [Header, PDO_lo, PDO_hi, CRC_lo, CRC_hi] to Lane 1's 4b5b encoder
+    mov ISR, R1
+    push.to(1)
+    mov ISR, R2
+    push.to(1)
+    mov ISR, R3
+    push.to(1)
+    mov ISR, R4
+    push.to(1)
+    mov ISR, R5
+    push.to(1)
+
+    // Wait until Lane 1 has pre-filled our TX FIFO (6 of 12 words ready)
+    wait evt 1
+    out null, 16            // mark OSR empty so autopull starts cleanly at preamble word 0
+    out.ser.autopull pins, 16
+    wait ser
+    nop [15]
+    set pins, {CC=0}
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+.lane 1 // On-chip 4b5b symbol table & 16-bit word packer
+    // Bit-packer state: R3 = current 16-bit word, R4 = bit position (0..15), R5 = words pushed
+    ldi R3, 0
+    ldi R4, 0
+    ldi R5, 0
+
+    // Push 64-bit alternating preamble (4 x 0xAAAA = 1010... LSB-first)
+    ldi R0, 0xAAAA
+    mov ISR, R0
+    push.to(0)
+    push.to(0)
+    push.to(0)
+    push.to(0)
+    ldi R5, 4
+
+    // SOP ordered set: SYNC-1 (0x18), SYNC-1 (0x18), SYNC-1 (0x18), SYNC-2 (0x11)
+    ldi R1, 0x18
+    call emit5
+    ldi R1, 0x18
+    call emit5
+    ldi R1, 0x18
+    call emit5
+    ldi R1, 0x11
+    call emit5
+
+    // Encode 5 pulled 16-bit words (20 nibbles, LSB-first) through 4b5b table
+    ldi R6, 5
+word_loop:
+    pull
+    mov R7, OSR
+    ldi R2, 4
+nib_loop:
+    and R1, R7, 0xF
+    call enc4b5b            // R1 -> 5-bit USB PD symbol in R1
+    call emit5              // pack 5 bits LSB-first into R3, flush to Lane 0 every 16b
+    shr R7, R7, 4
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz nib_loop
+    sub R6, R6, 1
+    cmp R6, 0
+    jmp.nz word_loop
+
+    // EOP symbol (01101 = 0x0D LSB-first) + 3 trailing zero pad bits -> completes word 12
+    ldi R1, 0x0D
+    call emit5
+    ldi R1, 0
+    call emit_bit
+    call emit_bit
+    call emit_bit
+    halt
+
+// Pack 5-bit symbol R1 (LSB-first) into 16-bit word R3
+emit5:
+    mov R0, R1
+    and R1, R0, 1
+    call emit_bit
+    shr R0, R0, 1
+    and R1, R0, 1
+    call emit_bit
+    shr R0, R0, 1
+    and R1, R0, 1
+    call emit_bit
+    shr R0, R0, 1
+    and R1, R0, 1
+    call emit_bit
+    shr R0, R0, 1
+    and R1, R0, 1
+    call emit_bit
+    ret
+
+// Append bit R1 (0/1) to R3 at position R4; push to Lane 0 when 16 bits full
+emit_bit:
+    cmp R1, 0
+    jmp.z eb_skip
+    ldi R1, 1
+    shl R1, R1, R4
+    or R3, R3, R1
+eb_skip:
+    add R4, R4, 1
+    cmp R4, 16
+    jmp.nz eb_ret
+    mov ISR, R3
+    push.to(0)
+    ldi R3, 0
+    ldi R4, 0
+    add R5, R5, 1
+    cmp R5, 6
+    jmp.nz eb_ret
+    sig 1                   // wake Lane 0 once 6 words are queued (never underruns!)
+eb_ret:
+    ret
+
+// USB PD 4b5b symbol table (exact match to USB PD Rev 2.0/3.0 Table 5-1, LSB-first)
+enc4b5b:
+    cmp R1, 0
+    jmp.z s0
+    cmp R1, 1
+    jmp.z s1
+    cmp R1, 2
+    jmp.z s2
+    cmp R1, 3
+    jmp.z s3
+    cmp R1, 4
+    jmp.z s4
+    cmp R1, 5
+    jmp.z s5
+    cmp R1, 6
+    jmp.z s6
+    cmp R1, 7
+    jmp.z s7
+    cmp R1, 8
+    jmp.z s8
+    cmp R1, 9
+    jmp.z s9
+    cmp R1, 10
+    jmp.z sA
+    cmp R1, 11
+    jmp.z sB
+    cmp R1, 12
+    jmp.z sC
+    cmp R1, 13
+    jmp.z sD
+    cmp R1, 14
+    jmp.z sE
+    ldi R1, 0x1D            // 0xF -> 11101
+    ret
+s0:
+    ldi R1, 0x1E            // 0x0 -> 11110
+    ret
+s1:
+    ldi R1, 0x09            // 0x1 -> 01001
+    ret
+s2:
+    ldi R1, 0x14            // 0x2 -> 10100
+    ret
+s3:
+    ldi R1, 0x15            // 0x3 -> 10101
+    ret
+s4:
+    ldi R1, 0x0A            // 0x4 -> 01010
+    ret
+s5:
+    ldi R1, 0x0B            // 0x5 -> 01011
+    ret
+s6:
+    ldi R1, 0x0E            // 0x6 -> 01110
+    ret
+s7:
+    ldi R1, 0x0F            // 0x7 -> 01111
+    ret
+s8:
+    ldi R1, 0x12            // 0x8 -> 10010
+    ret
+s9:
+    ldi R1, 0x13            // 0x9 -> 10011
+    ret
+sA:
+    ldi R1, 0x16            // 0xA -> 10110
+    ret
+sB:
+    ldi R1, 0x17            // 0xB -> 10111
+    ret
+sC:
+    ldi R1, 0x1A            // 0xC -> 11010
+    ret
+sD:
+    ldi R1, 0x1B            // 0xD -> 11011
+    ret
+sE:
+    ldi R1, 0x1C            // 0xE -> 11100
+    ret

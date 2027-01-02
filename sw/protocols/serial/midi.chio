@@ -1,0 +1,35 @@
+// MIDI Serial Protocol @ 31,250 baud (8N1, exact 0.00% error: TPER = 1,920 clks @ 60 MHz)
+// Pulls 6 bytes (Note On: 0x90 0x3C 0x64, Note Off: 0x80 0x3C 0x00)
+.const TPER 1920
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Idle HIGH (2 bit times)
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+
+    ldi R3, 6
+byte_loop:
+    pull
+    set.at pins, {TX=0}     // start bit
+    repeat 8 {
+        out.at pins, 1      // 8 data bits LSB-first
+    }
+    set.at pins, {TX=1}     // stop bit
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Trailing idle HIGH (2 bit times)
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

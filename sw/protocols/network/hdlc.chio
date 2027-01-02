@@ -1,0 +1,61 @@
+// ISO/IEC 13239 HDLC / PPP Frame using ChronIO's HW 5-ones Bit Stuffer + CRC-16-CCITT
+// SERDIV = 80 clks/bit (750 kbps @ 60 MHz), TX = uo[2] (idle HIGH)
+// Pulls 2x 16-bit words (Addr+Ctrl=0x03FF, Payload=0xFB7E LSB-first), emits:
+//   raw 0x7E flag -> stuffed (Addr, Ctrl, Payload, ~CRC16-CCITT) -> raw 0x7E flag
+.const DIV 80
+.const POLY 0x8408          // CRC-16-CCITT (X.25 / HDLC) reflected polynomial
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle mark (HIGH)
+    .set SERDIV = DIV
+    .set POLYL = POLY
+    .set POLYH = 0
+
+    // Precompute HW CRC-16-CCITT & queue [R1, R2, ~CRC16] BEFORE opening flag
+    crc.rst
+    pull
+    mov R1, OSR             // word0: {Ctrl, Addr}
+    pull
+    mov R2, OSR             // word1: Payload (contains 0x7E -> forces stuffing!)
+    crc.reg R1, 16
+    crc.reg R2, 16
+    mov.inv R3, CRCL        // HDLC FCS = inverted CRC-16-CCITT
+
+    mov ISR, R1
+    push.to(0)
+    mov ISR, R2
+    push.to(0)
+    mov ISR, R3
+    push.to(0)
+
+    // Opening raw flag (0x7E, unstuffed)
+    .lccfg stuff_len=0
+    stuff.rst
+    ldi R0, 0x007E
+    mov OSR, R0
+    out.ser pins, 8
+    wait ser
+
+    // Stream [R1, R2, FCS] continuously with HW 5-ones bit stuffing
+    .lccfg stuff_len=5 stream
+    stuff.rst
+    out null, 16            // mark OSR empty so autopull starts at R1
+    out.ser.autopull pins, 16
+    wait ser
+
+    // Closing raw flag (0x7E, unstuffed)
+    cdr.rst
+    .lccfg stuff_len=0
+    stuff.rst
+    ldi R0, 0x007E
+    mov OSR, R0
+    out.ser pins, 8
+    wait ser
+
+    set pins, {TX=1} [12]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

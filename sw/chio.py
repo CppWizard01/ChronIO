@@ -1,8 +1,4 @@
-"""ChronIO `.chio` assembly language: assembler, disassembler, static checker, and CLI.
-
-Zero external dependencies beyond the Python standard library; reuses
-`sw/chronio_isa.py` and `sw/asm.py` as the single source of truth.
-"""
+"""Assembler, disassembler, static checker, and CLI for ChronIO .chio files."""
 
 from __future__ import annotations
 
@@ -107,7 +103,6 @@ _DELAY_RE = re.compile(r"\[([^\[\]]+)\]")
 _SIDE_CALL_RE = re.compile(r"\bside\s*\(([^)]*)\)\s*$", re.IGNORECASE)
 _SIDE_RE = re.compile(r"\bside\b\s+(.+)$", re.IGNORECASE)
 
-
 class ChioError(Exception):
     """Syntax, semantic, or assembly error in a `.chio` source file."""
 
@@ -119,7 +114,6 @@ class ChioError(Exception):
         detail = f"\n  | {src.strip()}" if src.strip() else ""
         super().__init__(f"{loc}{message}{detail}")
 
-
 @dataclass(slots=True)
 class Diagnostic:
     level: str   # "warning" | "error"
@@ -130,7 +124,6 @@ class Diagnostic:
     def __str__(self) -> str:
         return f"[{self.level.upper()}] lane {self.lane}, line {self.line}: {self.message}"
 
-
 @dataclass(slots=True)
 class CompiledProgram:
     words: List[int]
@@ -138,14 +131,13 @@ class CompiledProgram:
     labels: Dict[int, Dict[str, int]]
     listing: List[Tuple[int, int, int, str]]   # (pc, word, lane, src)
     diagnostics: List[Diagnostic] = field(default_factory=list)
-
+    pc_lines: Dict[int, int] = field(default_factory=dict)
 
 @dataclass(slots=True)
 class PinDef:
     idx: int
     direction: str   # "in" | "out" | "bidir"
     spec: str        # e.g. "ui[3]", "uo[2]", "uio[0]"
-
 
 @dataclass(slots=True)
 class LanePinCfg:
@@ -168,7 +160,6 @@ class LanePinCfg:
     def eff_side_w(self) -> int:
         return 2 if (self.side_opt and self.side_cnt == 3) else self.side_cnt
 
-
 @dataclass(slots=True)
 class _PendingInstr:
     lane: int
@@ -179,10 +170,8 @@ class _PendingInstr:
     is_call: bool = False
     directive_scratch: Optional[int] = None
 
-
 def _decode_cnt4(v: int) -> int:
     return 16 if v == 0 else v
-
 
 def _strip_comment(line: str) -> str:
     """Remove `;` or `//` comments to end of line (`#` is kept as immediate prefix)."""
@@ -198,7 +187,6 @@ def _strip_comment(line: str) -> str:
         out.append(ch)
         i += 1
     return "".join(out)
-
 
 def _eval_expr(text: str, consts: Dict[str, int], filename: str, line: int, src: str) -> int:
     """Safely evaluate an integer expression using `.const` bindings."""
@@ -258,7 +246,6 @@ def _eval_expr(text: str, consts: Dict[str, int], filename: str, line: int, src:
 
     return _eval_node(tree.body)
 
-
 def _parse_pin_spec(spec: str, filename: str, line: int, src: str) -> PinDef:
     m = _PIN_SPEC_RE.match(spec.strip())
     if not m:
@@ -272,7 +259,6 @@ def _parse_pin_spec(spec: str, filename: str, line: int, src: str) -> PinDef:
     if bank == "uo":
         return PinDef(idx=num, direction="out", spec=f"uo[{num}]")
     return PinDef(idx=8 + num, direction="bidir", spec=f"uio[{num}]")
-
 
 def _resolve_pin(
     tok: str,
@@ -305,7 +291,6 @@ def _resolve_pin(
     if "in" not in allowed_dirs and "out" not in allowed_dirs:
         raise ChioError(f"Expected bidirectional uio[0..7] pin for '{role}', got {s!r}", filename, line, src)
     return _check_range(_eval_expr(s, consts, filename, line, src), 0, 15, role, filename, line, src)
-
 
 def _eval_pin_map(
     body: str,
@@ -349,7 +334,6 @@ def _eval_pin_map(
             warnings.append(f"Omitted named pin '{pname}' in {role} defaults to 0")
     return val, warnings
 
-
 def _split_pincfg_tokens(rest: str) -> List[str]:
     """Split `.pincfg` args on whitespace outside `[...]`, stripping trailing commas."""
     tokens: List[str] = []
@@ -375,7 +359,6 @@ def _split_pincfg_tokens(rest: str) -> List[str]:
         if tok:
             tokens.append(tok)
     return tokens
-
 
 def _parse_pincfg_pins(
     v: str,
@@ -414,7 +397,6 @@ def _parse_pincfg_pins(
             filename, line_no, raw_src,
         )
     return sorted_idxs[0], len(sorted_idxs), True, True
-
 
 def _extract_modifiers(
     text: str,
@@ -503,7 +485,6 @@ def _extract_modifiers(
 
     return cur, delay, sideset, extra_warnings
 
-
 def _split_args(text: str) -> List[str]:
     """Split comma-separated operands while ignoring commas inside () and {}."""
     if not text.strip():
@@ -524,13 +505,11 @@ def _split_args(text: str) -> List[str]:
     parts.append("".join(cur).strip())
     return parts
 
-
 def _parse_reg(tok: str, filename: str, line: int, src: str) -> int:
     name = tok.strip().upper()
     if name not in SFRS:
         raise ChioError(f"Unknown register {tok!r}", filename, line, src)
     return SFRS[name]
-
 
 def _parse_gpr(tok: str, filename: str, line: int, src: str) -> int:
     idx = _parse_reg(tok, filename, line, src)
@@ -538,12 +517,10 @@ def _parse_gpr(tok: str, filename: str, line: int, src: str) -> int:
         raise ChioError(f"Register {tok!r} is an SFR; expected GPR (R0..R7, X, Y)", filename, line, src)
     return idx
 
-
 def _check_range(val: int, lo: int, hi: int, name: str, filename: str, line: int, src: str) -> int:
     if not lo <= val <= hi:
         raise ChioError(f"{name}={val} out of range {lo}..{hi}", filename, line, src)
     return val
-
 
 def _extract_fields(word: int, opcode_name: str) -> Dict[str, int]:
     """Extract named operand fields from a packed 32-bit instruction word."""
@@ -553,7 +530,6 @@ def _extract_fields(word: int, opcode_name: str) -> Dict[str, int]:
         for name, _msb, lsb, width in OPCODE_FIELDS[opcode_name]
     }
 
-
 def _pack(
     _opcode_name: str, _delay: int, _sideset: int, _filename: str, _line: int, _src: str, **fields: int
 ) -> int:
@@ -561,7 +537,6 @@ def _pack(
         return pack_op(_opcode_name, delay=_delay, sideset=_sideset, **fields)
     except (ValueError, KeyError, AssertionError) as exc:
         raise ChioError(str(exc), _filename, _line, _src) from exc
-
 
 def _parse_cnt(
     tok: Optional[str], consts: Dict[str, int], filename: str, line: int, src: str, default: int = 1
@@ -571,7 +546,6 @@ def _parse_cnt(
     val = _eval_expr(tok, consts, filename, line, src)
     _check_range(val, 1, 16, "count", filename, line, src)
     return val
-
 
 def _parse_directive(
     line_text: str,
@@ -853,7 +827,6 @@ def _parse_directive(
 
     raise ChioError(f"Unknown directive {dname!r}", filename, line_no, raw_src)
 
-
 def _parse_instruction(
     text: str,
     consts: Dict[str, int],
@@ -884,7 +857,6 @@ def _parse_instruction(
     def pk(_op: str, **fields: int) -> int:
         return _pack(_op, delay, sideset, filename, line_no, raw_src, **fields)
 
-    # --- SYS ops ---
     if mnem in ("nop", "halt", "irq", "sig", "clr", "trig", "brk", "sync"):
         if mods:
             raise err(f"Unexpected modifiers on {mnem}: {'.'.join(mods)}")
@@ -897,7 +869,6 @@ def _parse_instruction(
             raise err(f"{mnem} event index {arg} out of range 0..7")
         return pk("SYS", sub=SYS_OPS[mnem.upper()], arg=arg), None, False, extra_warnings
 
-    # --- CALL / RET ---
     if mnem == "call":
         if mods or not rest:
             raise err("Syntax: call <label>")
@@ -910,7 +881,6 @@ def _parse_instruction(
             raise err("Syntax: ret")
         return pk("RET"), None, False, extra_warnings
 
-    # --- JMP ---
     if mnem == "jmp":
         cond = "ALWAYS"
         pin_sel = 0
@@ -949,7 +919,6 @@ def _parse_instruction(
             raise err(f"Invalid jump target label {target!r}")
         return pk("JMP", cond=COND_CODES[cond], pin_sel=pin_sel, addr=0), target, False, extra_warnings
 
-    # --- WAIT ---
     if mnem == "wait":
         tmo = 0
         sync_tcmp = 0
@@ -1024,7 +993,6 @@ def _parse_instruction(
 
         raise err(f"Unknown WAIT target {wtoks[0]!r}")
 
-    # --- OUT ---
     if mnem == "out":
         at = ser = 0
         op = "NORMAL"
@@ -1052,7 +1020,6 @@ def _parse_instruction(
         cnt = _parse_cnt(args[1] if len(args) == 2 else None, consts, filename, line_no, raw_src)
         return pk("OUT", at=at, dst=OUT_DSTS[dst], cnt=encode_cnt4(cnt), op=OUT_OPS[op], ser=ser), None, False, extra_warnings
 
-    # --- IN ---
     if mnem == "in":
         at = ser = 0
         op = "NORMAL"
@@ -1080,7 +1047,6 @@ def _parse_instruction(
         cnt = _parse_cnt(args[1] if len(args) == 2 else None, consts, filename, line_no, raw_src)
         return pk("IN", at=at, src=IN_SRCS[src_name], cnt=encode_cnt4(cnt), op=IN_OPS[op], ser=ser), None, False, extra_warnings
 
-    # --- SET ---
     if mnem == "set":
         at = 0
         for m in mods:
@@ -1125,7 +1091,6 @@ def _parse_instruction(
             imm8 = _check_range(_eval_expr(val_tok, consts, filename, line_no, raw_src), 0, 255, "imm8", filename, line_no, raw_src)
         return pk("SET", at=at, dir=1 if tgt == "pindirs" else 0, hi=hi, imm8=imm8), None, False, extra_warnings
 
-    # --- XCHG ---
     if mnem == "xchg":
         at = ser = 0
         for m in mods:
@@ -1141,7 +1106,6 @@ def _parse_instruction(
         cnt = _parse_cnt(args[0] if args else None, consts, filename, line_no, raw_src)
         return pk("XCHG", at=at, cnt=encode_cnt4(cnt), ser=ser), None, False, extra_warnings
 
-    # --- MOV / MVN ---
     if mnem in ("mov", "mvn"):
         op_name = "INV" if mnem == "mvn" else "NONE"
         if mods:
@@ -1161,7 +1125,6 @@ def _parse_instruction(
         src_r = _parse_reg(args[1], filename, line_no, raw_src)
         return pk("MOV", dst=dst, src=src_r, op=MOV_OPS[op_name]), None, False, extra_warnings
 
-    # --- LDI ---
     if mnem == "ldi":
         if mods:
             raise err(f"Unexpected modifiers on ldi: {head}")
@@ -1173,7 +1136,6 @@ def _parse_instruction(
         _check_range(imm16, 0, 0xFFFF, "imm16", filename, line_no, raw_src)
         return pk("LDI", rd=rd, imm16=imm16), None, False, extra_warnings
 
-    # --- ALU ---
     if mnem.upper() in ALU_OPS:
         if mods:
             raise err(f"Unexpected modifiers on {mnem}: {head}")
@@ -1208,7 +1170,6 @@ def _parse_instruction(
             rhs = _check_range(_eval_expr(rhs_tok, consts, filename, line_no, raw_src), 0, 255, "imm8", filename, line_no, raw_src)
         return pk("ALU", fn=ALU_OPS[fn], rd=rd, rs=rs, imm_en=imm_en, rt_imm8=rhs), None, False, extra_warnings
 
-    # --- BIT ---
     if mnem.upper() in BIT_OPS:
         if mods:
             raise err(f"Unexpected modifiers on {mnem}: {head}")
@@ -1230,7 +1191,6 @@ def _parse_instruction(
         bit_idx = _check_range(_eval_expr(btok, consts, filename, line_no, raw_src), 0, 15, "bit_idx", filename, line_no, raw_src)
         return pk("BIT", fn=BIT_OPS[fn], rd=rd, rs=rs, bit_idx=bit_idx), None, False, extra_warnings
 
-    # --- PUSH ---
     if mnem == "push":
         blk = 1
         iffull = 0
@@ -1262,7 +1222,6 @@ def _parse_instruction(
                 raise err("Syntax: push[.blk|.noblock][.iffull][.to <0..3>]")
         return pk("PUSH", blk=blk, iffull=iffull, other=other, dst_lane=dst_lane), None, False, extra_warnings
 
-    # --- PULL ---
     if mnem == "pull":
         blk = 1
         ifempty = 0
@@ -1279,7 +1238,6 @@ def _parse_instruction(
             raise err("Syntax: pull[.blk|.noblock][.ifempty]")
         return pk("PULL", blk=blk, ifempty=ifempty), None, False, extra_warnings
 
-    # --- LINK ops ---
     if mnem == "crc":
         if mods == ["rst"]:
             if rest:
@@ -1328,7 +1286,6 @@ def _parse_instruction(
         return pk("LINK", fn=LINK_OPS["LC_LUT"], reg_sel=0, cnt=0 if slot == 0 else slot, imm8=imm8), None, False, extra_warnings
 
     raise err(f"Unknown instruction {head!r}")
-
 
 def _run_static_checks(
     words: List[int],
@@ -1498,7 +1455,6 @@ def _run_static_checks(
         for src_pc, ts in call_edges.items():
             for t in ts:
                 dfs(t, 1, {src_pc, t})
-
 
 def assemble_chio(source: str, filename: str = "<chio>") -> CompiledProgram:
     """Assemble `.chio` source text into a `CompiledProgram`."""
@@ -1693,6 +1649,7 @@ def assemble_chio(source: str, filename: str = "<chio>") -> CompiledProgram:
     lane_pcs: Dict[int, int] = {}
     relocated_labels: Dict[int, Dict[str, int]] = {}
     listing: List[Tuple[int, int, int, str]] = []
+    pc_lines: Dict[int, int] = {}
 
     for lane in lane_order:
         base_pc = len(words)
@@ -1713,6 +1670,7 @@ def assemble_chio(source: str, filename: str = "<chio>") -> CompiledProgram:
             pc = len(words)
             words.append(word)
             listing.append((pc, word, lane, item.src))
+            pc_lines[pc] = item.line
 
     diagnostics: List[Diagnostic] = list(parse_diagnostics)
     for lane, pcfg in lane_pincfg.items():
@@ -1732,13 +1690,12 @@ def assemble_chio(source: str, filename: str = "<chio>") -> CompiledProgram:
         labels=relocated_labels,
         listing=listing,
         diagnostics=diagnostics,
+        pc_lines=pc_lines,
     )
-
 
 def assemble_file(path: str | Path) -> CompiledProgram:
     p = Path(path)
     return assemble_chio(p.read_text(encoding="utf-8"), filename=str(p))
-
 
 def _disasm_one(word: int, pc_labels: Dict[int, str]) -> str:
     top = unpack_instr(word)
@@ -1890,7 +1847,6 @@ def _disasm_one(word: int, pc_labels: Dict[int, str]) -> str:
         txt += f" side {ss}"
     return txt
 
-
 def disassemble_chio(words: Sequence[int], lane_pcs: Optional[Dict[int, int]] = None) -> str:
     """Disassemble 32-bit ChronIO words back into valid `.chio` source text."""
     pc_to_lane: Dict[int, int] = {}
@@ -1943,14 +1899,12 @@ def disassemble_chio(words: Sequence[int], lane_pcs: Optional[Dict[int, int]] = 
         lines.append("}")
     return "\n".join(lines) + "\n"
 
-
 def format_listing(prog: CompiledProgram) -> str:
     """Format an annotated PC / hex word / lane / source listing."""
     out = ["PC    WORD      L  SOURCE", "----  --------  -  ------"]
     for pc, word, lane, src in prog.listing:
         out.append(f"{pc:04d}  {word:08X}  {lane}  {src}")
     return "\n".join(out) + "\n"
-
 
 def format_c_header(prog: CompiledProgram, prefix: str = "CHIO") -> str:
     """Emit a C header containing instruction words and per-lane start PCs."""
@@ -1978,7 +1932,6 @@ def format_c_header(prog: CompiledProgram, prefix: str = "CHIO") -> str:
     lines.append(f"#endif /* {guard} */")
     return "\n".join(lines) + "\n"
 
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="chio", description="ChronIO .chio assembler / disassembler / checker")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -1995,8 +1948,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_chk = sub.add_parser("check", help="Assemble and run static checks only")
     p_chk.add_argument("input", type=Path)
 
+    p_tim = sub.add_parser("timing", help="Static .at deadline / WCET timing analysis")
+    p_tim.add_argument("paths", nargs="+", type=Path)
+    p_tim.add_argument("--clk-mhz", type=float, default=60.0)
+    p_tim.add_argument("--tper", type=int, default=None)
+    p_tim.add_argument("--verbose", action="store_true")
+    p_tim.add_argument("--json", action="store_true")
+
     args = parser.parse_args(argv)
     try:
+        if args.cmd == "timing":
+            try:
+                from sw.chio_timing import run_cli as _timing_cli
+            except ImportError:
+                from chio_timing import run_cli as _timing_cli
+            tim_argv = [str(p) for p in args.paths] + ["--clk-mhz", str(args.clk_mhz)]
+            if args.tper is not None:
+                tim_argv += ["--tper", str(args.tper)]
+            if args.verbose:
+                tim_argv.append("--verbose")
+            if args.json:
+                tim_argv.append("--json")
+            return _timing_cli(tim_argv)
+
         if args.cmd == "disasm":
             words = [
                 int(line.strip(), 16)
@@ -2030,7 +2004,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except ChioError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

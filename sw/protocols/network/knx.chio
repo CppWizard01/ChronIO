@@ -1,0 +1,274 @@
+// KNX TP1 Multi-Device Bus Contention (2 Competing Lanes on ONE Open-Drain Wire)
+// Single shared wire: BUS = uio[0] (PINDIRS = 0x0101 on BOTH Lane 0 & Lane 1!)
+// Exploits ChronIO's hardware wired-AND GPIO merge: if either lane drives 0, BUS is 0.
+//
+// Timing: TPER = 1050 clks (17.5 us tick @ 60 MHz):
+//   Dominant  '0': 2 ticks LOW (35.0 us) + 4 ticks HIGH (70.0 us)
+//   Recessive '1': 6 ticks HIGH (105.0 us) — sampled at tick 1 (17.5 us, mid-pulse!)
+//   Frame: 4-byte telegram [ctrl, addr, data, LRC] (LRC = ~(b0^b1^b2) & 0xFF)
+//   Char:  Start(0), 8 data bits LSB-first, Even parity (HW par), Stop(1), 2 idle bits
+//
+// Lane 0 sends [0x90, 0x11, 0x42, LRC0] -> bit 2 of 0x90 is 0 (dominant!) -> WINS!
+// Lane 1 sends [0xBC, 0x12, 0x55, LRC1] -> bit 2 of 0xBC is 1 (recessive!) -> LOSES!
+//   Lane 1 detects BUS==0 during its recessive bit, aborts immediately, waits for
+//   108 consecutive HIGH ticks (18 bit times idle), and cleanly retransmits!
+.const TPER 1050
+.pin BUS = uio[0]
+
+.lane 0 // Higher-priority KNX device (wins arbitration on byte 0, bit 2)
+    .pincfg in=BUS set=BUS
+    .set PINDIRS = 0x0101       // open-drain BUS
+    set pins, {BUS=1}
+    .set TPER = TPER
+    ldi R5, 0                   // retry counter
+
+    // Pull 4-byte telegram into R1..R4 (wait: store b0,b1,b2,b3 in POLYL/POLYH/CRCCHKL/CRCCHKH)
+    pull
+    mov POLYL, OSR
+    pull
+    mov POLYH, OSR
+    pull
+    mov CRCCHKL, OSR
+    pull
+    mov CRCCHKH, OSR
+
+    wait evt 1                  // wait until Lane 1 is armed
+    sig 0                       // launch both lanes simultaneously!
+    sync 64
+l0_retry:
+    mov R3, POLYL
+    call l0_tx_char
+    jmp.nz l0_backoff
+    mov R3, POLYH
+    call l0_tx_char
+    jmp.nz l0_backoff
+    mov R3, CRCCHKL
+    call l0_tx_char
+    jmp.nz l0_backoff
+    mov R3, CRCCHKH
+    call l0_tx_char
+    jmp.nz l0_backoff
+    wait time
+    ldi R0, 0xA000
+    or R0, R0, R5
+    mov ISR, R0
+    push                        // 0xA000 = won with 0 retries
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+l0_backoff:
+    add R5, R5, 1
+    ldi R2, 0
+l0_idle:
+    set.at pins, {BUS=1}
+    mov R0, PINS
+    shr R0, R0, 8
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z l0_backoff_rst
+    add R2, R2, 1
+    cmp R2, 108
+    jmp.nz l0_idle
+    jmp l0_retry
+l0_backoff_rst:
+    ldi R2, 0
+    jmp l0_idle
+
+l0_tx_char:
+    // Start bit (dominant 0)
+    set.at pins, {BUS=0}
+    set.at pins, {BUS=0}
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+    and R3, R3, 0xFF
+    par R4, R3                  // HW even parity
+    ldi X, 7
+l0_bit:
+    btst R3, 0
+    jmp.z l0_dom
+    // Recessive '1' with arbitration check at tick 1 (mid-pulse)
+    set.at pins, {BUS=1}
+    set.at pins, {BUS=1}
+    mov R0, PINS
+    shr R0, R0, 8
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z l0_lost
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+    jmp l0_next
+l0_dom:
+    set.at pins, {BUS=0}
+    set.at pins, {BUS=0}
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+l0_next:
+    shr R3, R3, 1
+    jmp.x_dec l0_bit
+    // Even parity bit (with arbitration check if recessive 1)
+    btst R4, 0
+    jmp.z l0_pdom
+    set.at pins, {BUS=1}
+    set.at pins, {BUS=1}
+    mov R0, PINS
+    shr R0, R0, 8
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z l0_lost
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+    jmp l0_stop
+l0_pdom:
+    set.at pins, {BUS=0}
+    set.at pins, {BUS=0}
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+l0_stop:
+    // Stop (1) + 2 idle bits = 18 ticks HIGH
+    repeat 12 {
+        set.at pins, {BUS=1}
+    }
+    repeat 6 {
+        set.at pins, {BUS=1}
+    }
+    ldi R0, 0                   // Z=1 -> success
+    cmp R0, 0
+    ret
+l0_lost:
+    ldi R0, 1                   // Z=0 -> arbitration lost!
+    cmp R0, 0
+    ret
+
+.lane 1 // Lower-priority KNX device (loses arbitration once, backs off, retries!)
+    .pincfg in=BUS set=BUS
+    .set PINDIRS = 0x0101       // open-drain BUS (wired-AND with Lane 0!)
+    set pins, {BUS=1}
+    .set TPER = TPER
+    ldi R5, 0                   // retry counter
+
+    pull
+    mov POLYL, OSR
+    pull
+    mov POLYH, OSR
+    pull
+    mov CRCCHKL, OSR
+    pull
+    mov CRCCHKH, OSR
+
+    sig 1                       // tell Lane 0 we are armed
+    wait evt 0                  // start simultaneously with Lane 0!
+    sync 64
+l1_retry:
+    mov R3, POLYL
+    call l1_tx_char
+    jmp.nz l1_backoff
+    mov R3, POLYH
+    call l1_tx_char
+    jmp.nz l1_backoff
+    mov R3, CRCCHKL
+    call l1_tx_char
+    jmp.nz l1_backoff
+    mov R3, CRCCHKH
+    call l1_tx_char
+    jmp.nz l1_backoff
+    wait time
+    ldi R0, 0xB000
+    or R0, R0, R5
+    mov ISR, R0
+    push                        // 0xB001 = lost once, backed off, succeeded!
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+l1_backoff:
+    add R5, R5, 1
+    ldi R2, 0
+l1_idle:
+    set.at pins, {BUS=1}
+    mov R0, PINS
+    shr R0, R0, 8
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z l1_backoff_rst
+    add R2, R2, 1
+    cmp R2, 108                 // 18 bit times continuously idle -> retry!
+    jmp.nz l1_idle
+    jmp l1_retry
+l1_backoff_rst:
+    ldi R2, 0
+    jmp l1_idle
+
+l1_tx_char:
+    // Start bit (dominant 0)
+    set.at pins, {BUS=0}
+    set.at pins, {BUS=0}
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+    and R3, R3, 0xFF
+    par R4, R3                  // HW even parity
+    ldi X, 7
+l1_bit:
+    btst R3, 0
+    jmp.z l1_dom
+    set.at pins, {BUS=1}
+    set.at pins, {BUS=1}
+    mov R0, PINS
+    shr R0, R0, 8
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z l1_lost
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+    jmp l1_next
+l1_dom:
+    set.at pins, {BUS=0}
+    set.at pins, {BUS=0}
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+l1_next:
+    shr R3, R3, 1
+    jmp.x_dec l1_bit
+    btst R4, 0
+    jmp.z l1_pdom
+    set.at pins, {BUS=1}
+    set.at pins, {BUS=1}
+    mov R0, PINS
+    shr R0, R0, 8
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z l1_lost
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+    jmp l1_stop
+l1_pdom:
+    set.at pins, {BUS=0}
+    set.at pins, {BUS=0}
+    repeat 4 {
+        set.at pins, {BUS=1}
+    }
+l1_stop:
+    repeat 12 {
+        set.at pins, {BUS=1}
+    }
+    repeat 6 {
+        set.at pins, {BUS=1}
+    }
+    ldi R0, 0
+    cmp R0, 0
+    ret
+l1_lost:
+    ldi R0, 1
+    cmp R0, 0
+    ret

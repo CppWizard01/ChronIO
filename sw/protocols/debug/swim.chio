@@ -1,0 +1,77 @@
+// STM8 SWIM Single Wire Interface Module on uo[2] (idle HIGH)
+// TPER = 48 clks = 800 ns/tick @ 60 MHz (12 lane slots/tick -> exact +/-0 cycle edges, LATE=0)
+// Sync frame: 20 ticks LOW (16.0 us = 128 SWIM clocks @ 8 MHz) + 4 ticks HIGH
+// Pulls 6x 16-bit words MSB-first: 6-bit WOTF cmd [15:10], then 5x 11-bit {start,byte,par,ack} [15:5]
+.const TPER 48
+.pin SWIM = uo[2]
+
+.lane 0
+    .pincfg set=SWIM
+    set pins, {SWIM=1}      // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Idle HIGH (6 ticks)
+    repeat 6 {
+        set.at pins, {SWIM=1}
+    }
+
+    // Synchronization frame: 20 ticks LOW (16.0 us), 4 ticks HIGH
+    repeat 10 {
+        set.at pins, {SWIM=0}
+    }
+    repeat 10 {
+        set.at pins, {SWIM=0}
+    }
+    repeat 4 {
+        set.at pins, {SWIM=1}
+    }
+
+    // Emit 6 words: word 0 = 6 bits (CMD), words 1..5 = 11 bits (N, @E, @H, @L, D0)
+    ldi R3, 6
+word_loop:
+    pull
+    mov R0, OSR
+    ldi R2, 11
+    cmp R3, 6
+    jmp.nz bit_loop
+    ldi R2, 6
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z send_zero
+    // Bit '1': 1 tick LOW (0.8 us), 3 ticks HIGH (2.4 us)
+    set.at pins, {SWIM=0}
+    set.at pins, {SWIM=1}
+    set.at pins, {SWIM=1}
+    set.at pins, {SWIM=1}
+    jmp bit_next
+send_zero:
+    // Bit '0': 3 ticks LOW (2.4 us), 1 tick HIGH (0.8 us)
+    set.at pins, {SWIM=0}
+    set.at pins, {SWIM=0}
+    set.at pins, {SWIM=0}
+    set.at pins, {SWIM=1}
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+    // 4-tick inter-word HIGH gap (idle)
+    repeat 4 {
+        set.at pins, {SWIM=1}
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz word_loop
+
+    repeat 8 {
+        set.at pins, {SWIM=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

@@ -1,0 +1,410 @@
+// ISO 11898-1 CAN FD Standard Frame with Mid-Frame Bit Rate Switch (BRS = 1)
+// Nominal: 500 kbps (TPER = 120 clks @ 60 MHz)
+// Fast:    2.0 Mbps (TPER = 30 clks @ 60 MHz) — switches mid-frame at BRS sample point
+//
+// Two-lane cooperating architecture (TX = uo[2]):
+//   Lane 1 (no .at): Pulls [id_dlc, data_w0] from host TX FIFO (e.g. ID=0x123, DLC=2,
+//                    data=[0xA5, 0x3C]), computes dynamic 5-same stuffing, ISO 11898-1
+//                    CRC-17 (poly 0x1685B over stuffed stream), Gray-coded Stuff Bit
+//                    Count (SBC + even parity), and 6 Fixed Stuff Bits (FSBs) in the
+//                    27-bit CRC field. Uses its own TX FIFO as scratch, then loads
+//                    Lane 0's depth-8 TX FIFO and triggers `sig 0`.
+//   Lane 0 (.at TX): Emits Seg A (SOF..BRS) at 500 kbps, snaps TCMP by -27 clks and
+//                    switches TPER -> 30 (2.0 Mbps) right after BRS=1 (<=28 clks total),
+//                    emits Seg B (ESI..CRC-17) at 2.0 Mbps, then switches TPER -> 120
+//                    (500 kbps) for Seg C (CRC_delim, ACK, ACK_delim, 7x EOF).
+//
+// Host TX FIFO (Lane 1):
+//   word 0: (std_id11 << 4) | dlc4   (example: 0x123 << 4 | 2 = 0x1232)
+//   word 1: (data0 << 8) | data1     (example: 0xA53C)
+// Host RX FIFO (Lane 0):
+//   0xCAFE completion token
+.const TPER_NOM 120
+.const TPER_FAST 30
+.const CRC17_LO 0x685B      // ISO 11898-1 CRC-17 polynomial: 0x1685B
+.pin TX = uo[2]
+
+.lane 0 // Dual-rate .at TX on uo[2]
+    .pincfg out=TX set=TX
+    .sercfg msb_first
+    set pins, {TX=1}        // idle recessive (HIGH)
+    ldi R1, TPER_FAST       // 30 (2.0 Mbps)
+    ldi R2, TPER_NOM        // 120 (500 kbps)
+    ldi R3, 93              // BRS transition: 84 (70% nom) + 9 (30% fast)
+    ldi R5, 57              // CRC_delim transition: 21 (70% fast) + 36 (30% nom)
+    mov TPER, R2
+
+    wait evt 1              // wait until Lane 1 fills our TX FIFO
+    pull
+    mov R4, OSR             // segB_tail (bits beyond 48 in Seg B; 0..15)
+    pull                    // segA_w0 (16 bits: SOF..R0, MSB-first)
+
+    sync 16                 // start bit-exact nominal frame
+    repeat 16 {
+        out.at pins, 1      // SOF, ID[10:0], RRS=0, IDE=0, FDF=1, R0=0
+    }
+    // === Mid-frame Bit Rate Switch (500 kbps -> 2.0 Mbps) ===
+    // Uses hardware pend_vld stalling so TPER updates apply cleanly at each bit edge.
+    set.at pins, {TX=1}     // stalls until R0 fires, then parks BRS=1 at t_BRS
+    mov TPER, R3            // TPER=93 -> when BRS fires, TCMP += 93
+    set.at pins, {TX=0}     // stalls until BRS fires, then parks ESI=0 at t_BRS+93
+    mov TPER, R1            // TPER=30 (2.0 Mbps) -> when ESI fires, TCMP += 30
+    pull                    // segB_w0 (already queued!)
+    out null, 1             // skip bit 0 (ESI=0 already emitted)
+    repeat 15 {
+        out.at pins, 1      // fast bits 1..15
+    }
+    pull                    // segB_w1
+    repeat 16 {
+        out.at pins, 1      // fast bits 16..31
+    }
+    pull                    // segB_w2
+    repeat 16 {
+        out.at pins, 1      // fast bits 32..47
+    }
+    cmp R4, 0
+    jmp.z seg_c             // exact 48-bit Seg B (no tail word!)
+    sub R4, R4, 1
+    mov X, R4               // segB_tail - 1
+    pull                    // segB_w3 (MSB-aligned tail)
+seg_b_tail:
+    out.at pins, 1          // fast bits 48..end (ends with CRC[0])
+    jmp.x_dec seg_b_tail
+
+    // === Return to Nominal Rate at CRC Delimiter ===
+seg_c:
+    set.at pins, {TX=1}     // stalls until last CRC bit fires, parks CRC_delim
+    mov TPER, R5            // TPER=57 -> when CRC_delim fires, TCMP += 57
+    set.at pins, {TX=0}     // stalls until CRC_delim fires, parks ACK=0
+    mov TPER, R2            // TPER=120 (500 kbps) -> when ACK fires, TCMP += 120
+    set.at pins, {TX=1}     // ACK delimiter
+    repeat 7 {
+        set.at pins, {TX=1} // 7 recessive EOF bits
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+.lane 1 // On-chip CAN FD framer: dynamic 5-same stuffing + CRC-17 + SBC + 6 FSBs
+    // Register map:
+    //   POLYL = id_dlc word, POLYH = data_w0 (2 bytes: data0, data1)
+    //   TMO   = segA bit count, TPER = segB bit count, TCMP = dynamic stuff_cnt
+    //   R1    = packed 16-bit word, R2 = bits in R1 (0..15), R4 = seg bit count
+    //   R5    = CRC-17 low 16 bits, SERCFG = CRC-17 bit 16 (0/1)
+    //   R3    = [2:0]=run_len, [4]=last_bit
+    //   X/R6  = loop counter (jmp.x_dec)
+    pull
+    mov POLYL, OSR          // (std_id11 << 4) | dlc4
+    pull
+    mov POLYH, OSR          // (data0 << 8) | data1
+
+    ldi R0, 0
+    mov TMO, R0
+    mov TPER, R0
+    mov TCMP, R0
+    mov SERCFG, R0
+    ldi R1, 0
+    ldi R2, 0
+    ldi R3, 0
+    ldi R4, 0
+    ldi R5, 0
+
+    // --- Segment A (Nominal): SOF=0, ID[10:0], RRS=0, IDE=0, FDF=1, R0=0 ---
+    // Note: BRS=1 is driven explicitly by Lane 0 right after segA_w0
+    ldi R0, 0
+    call emit_stuffed       // SOF = 0 (first bit, run_len -> 1)
+
+    mov R7, POLYL
+    shr R7, R7, 4
+    ldi R0, 0x7FF
+    and R7, R7, R0          // std_id11
+    ldi X, 10               // 11 bits MSB-first
+id_loop:
+    mov R0, R7
+    shr R0, R0, 10
+    and R0, R0, 1
+    call emit_stuffed
+    shl R7, R7, 1
+    jmp.x_dec id_loop
+
+    ldi R0, 0
+    call emit_stuffed       // RRS = 0
+    ldi R0, 0
+    call emit_stuffed       // IDE = 0
+    ldi R0, 1
+    call emit_stuffed       // FDF = 1 (CAN FD)
+    ldi R0, 0
+    call emit_stuffed       // R0  = 0
+
+    // Save segA word (16 bits) to Lane 1 scratch TX FIFO
+    // Also feed BRS = 1 into CRC-17 & stuffer state before starting Segment B!
+    ldi R0, 1
+    call feed_crc_and_stuff // BRS = 1 (emitted directly by Lane 0, included in CRC/stuff!)
+
+    // Reset packer for Segment B (R1 already flushed when R2 hit 16)
+    mov TMO, R4             // save segA bit count
+    ldi R1, 0
+    ldi R2, 0
+    ldi R4, 0
+
+    // --- Segment B (Fast): ESI=0, DLC[3:0], Data0[7:0], Data1[7:0] ---
+    ldi R0, 0
+    call emit_stuffed       // ESI = 0
+
+    mov R7, POLYL
+    and R7, R7, 0xF         // DLC4
+    ldi X, 3
+dlc_loop:
+    mov R0, R7
+    shr R0, R0, 3
+    and R0, R0, 1
+    call emit_stuffed
+    shl R7, R7, 1
+    jmp.x_dec dlc_loop
+
+    mov R7, POLYH           // 16 data bits MSB-first
+    ldi X, 15
+data_loop:
+    mov R0, R7
+    shr R0, R0, 15
+    and R0, R0, 1
+    call emit_stuffed
+    shl R7, R7, 1
+    jmp.x_dec data_loop
+
+    // --- Compute 4-bit Stuff Bit Count (Gray(stuff_cnt % 8) << 1 | even_parity) ---
+    mov R0, TCMP
+    and R0, R0, 7
+    mov R7, R0
+    shr R7, R7, 1
+    xor R7, R7, R0          // Gray code (3 bits)
+    par R0, R7              // even parity of Gray code
+    shl R7, R7, 1
+    or R7, R7, R0           // 4-bit SBC in R7[3:0]
+
+    // --- Emit 27-bit CAN FD CRC Field (6 Fixed Stuff Bits = ~last_bit) ---
+    // Snapshot CRC-17 (R5 / SERCFG) into POLYL/POLYH before packing
+    mov POLYL, R5
+    mov R0, SERCFG
+    mov POLYH, R0
+
+    // FSB 0 + SBC[3:0]
+    call emit_fsb
+    mov R0, R7
+    shr R0, R0, 3
+    call emit_raw
+    mov R0, R7
+    shr R0, R0, 2
+    call emit_raw
+    mov R0, R7
+    shr R0, R0, 1
+    call emit_raw
+    mov R0, R7
+    call emit_raw
+
+    // FSB 1 + CRC[16:13]
+    call emit_fsb
+    mov R0, POLYH
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 15
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 14
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 13
+    call emit_raw
+
+    // FSB 2 + CRC[12:9]
+    call emit_fsb
+    mov R0, POLYL
+    shr R0, R0, 12
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 11
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 10
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 9
+    call emit_raw
+
+    // FSB 3 + CRC[8:5]
+    call emit_fsb
+    mov R0, POLYL
+    shr R0, R0, 8
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 7
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 6
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 5
+    call emit_raw
+
+    // FSB 4 + CRC[4:1]
+    call emit_fsb
+    mov R0, POLYL
+    shr R0, R0, 4
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 3
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 2
+    call emit_raw
+    mov R0, POLYL
+    shr R0, R0, 1
+    call emit_raw
+
+    // FSB 5 + CRC[0]
+    call emit_fsb
+    mov R0, POLYL
+    call emit_raw
+
+    // Flush final partial word MSB-aligned into scratch FIFO
+    cmp R2, 0
+    jmp.z flush_done
+    ldi R0, 16
+    sub R0, R0, R2
+    shl R1, R1, R0
+    mov ISR, R1
+    push.to(1)
+flush_done:
+    // Transfer header count + packed words (1 segA + 3 segB [+ 1 tail if segB_bits > 48]) to Lane 0
+    sub R0, R4, 48          // segB_tail (bits beyond 48)
+    mov ISR, R0
+    push.to(0)
+    ldi X, 3                // 4 words when segB_bits == 48 (segA_w0, segB_w0..w2)
+    cmp R0, 0
+    jmp.z xfer_loop
+    ldi X, 4                // 5 words when segB_bits > 48 (+ segB_w3)
+xfer_loop:
+    pull
+    mov ISR, OSR
+    push.to(0)
+    jmp.x_dec xfer_loop
+    sig 1                   // wake Lane 0 to transmit the dual-rate CAN FD frame!
+    halt
+
+// --- Lane 1 Subroutines ---
+// Feed bit R0 (0/1) into CRC-17 (R5/R6) and dynamic 5-same stuffer (R3)
+// If 5-same run hit BEFORE this bit, inserts a stuff bit first.
+emit_stuffed:
+    and R0, R0, 1
+    // Save incoming data bit in bit 8 of R3 temporarily? No, use CRCCHKL!
+    mov CRCCHKL, R0
+    // Update CRC-17 with data bit
+    call crc17_step
+    // Pack data bit
+    mov R0, CRCCHKL
+    call pack_bit
+    // Update run_len/last_bit
+    mov R0, CRCCHKL
+    call update_run
+    ret
+
+// Same as emit_stuffed for BRS=1 (updates CRC-17 and run state, does NOT pack bit)
+feed_crc_and_stuff:
+    and R0, R0, 1
+    mov CRCCHKL, R0
+    call crc17_step
+    mov R0, CRCCHKL
+    call update_run
+    ret
+
+// Check run state (R3: [2:0]=run_len, [4]=last_bit); if run_len hits 5, emit stuff bit
+update_run:
+    mov SERDIV, R7          // preserve caller's R7
+    mov CRCCHKH, R0         // save bit
+    and R0, R3, 0x07        // current run_len
+    cmp R0, 0
+    jmp.z ur_first
+    shr R0, R3, 4
+    and R0, R0, 1           // last_bit
+    mov R7, CRCCHKH         // incoming bit
+    cmp R0, R7
+    jmp.nz ur_diff
+    // Same bit: run_len++
+    add R3, R3, 1
+    and R0, R3, 0x07
+    cmp R0, 5
+    jmp.nz ur_done
+    // 5 identical bits -> insert opposite stuff bit (counted in TCMP, fed to CRC-17!)
+    mov R0, TCMP
+    add R0, R0, 1
+    mov TCMP, R0
+    mov R7, CRCCHKH
+    xor R0, R7, 1           // stuff bit = ~last_bit
+    mov CRCCHKL, R0
+    call crc17_step
+    mov R0, CRCCHKL
+    call pack_bit
+    mov R0, CRCCHKL
+    shl R3, R0, 4
+    or R3, R3, 1            // new run_len = 1, last_bit = stuff bit
+    mov R7, SERDIV
+    ret
+ur_first:
+ur_diff:
+    mov R0, CRCCHKH
+    shl R3, R0, 4
+    or R3, R3, 1            // run_len = 1, last_bit = new bit
+ur_done:
+    mov R7, SERDIV
+    ret
+
+// Emit Fixed Stuff Bit (~last_bit), update last_bit (no CRC update, no stuff count)
+emit_fsb:
+    shr R0, R3, 4
+    and R0, R0, 1
+    xor R0, R0, 1
+    call emit_raw
+    ret
+
+// Pack raw bit R0 (bit 0) into MSB-first word R1, updating last_bit in R3
+emit_raw:
+    and R0, R0, 1
+    shl R3, R0, 4
+    or R3, R3, 1
+    call pack_bit
+    ret
+
+// Append bit R0 to R1 (MSB-first), increment R2 & R4; flush at 16 bits
+pack_bit:
+    shl R1, R1, 1
+    or R1, R1, R0
+    add R2, R2, 1
+    add R4, R4, 1
+    cmp R2, 16
+    jmp.nz pb_ret
+    mov ISR, R1
+    push.to(1)
+    ldi R1, 0
+    ldi R2, 0
+pb_ret:
+    ret
+
+// ISO 11898-1 CRC-17 step on bit R0 (poly 0x1685B, R5 = crc[15:0], SERCFG = crc[16])
+crc17_step:
+    mov LCCFG, R7           // preserve caller's R7
+    mov R7, SERCFG          // old crc[16]
+    xor R0, R0, R7          // feedback = bit ^ crc[16]
+    mov R7, R5
+    shr R7, R7, 15          // next crc[16] = old crc[15]
+    shl R5, R5, 1           // shift low 16 bits
+    cmp R0, 0
+    jmp.z c17_done
+    xor R7, R7, 1           // poly bit 16
+    ldi R0, CRC17_LO
+    xor R5, R5, R0          // poly bits 15:0 (0x685B)
+c17_done:
+    mov SERCFG, R7
+    mov R7, LCCFG
+    ret

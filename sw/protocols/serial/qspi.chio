@@ -1,0 +1,78 @@
+// Quad SPI Fast Read (0xEB): 1-bit cmd -> 4-bit 24b addr+8b mode -> 4 dummy clks -> 4-bit read
+// SCK = uo[3], CS_N = uo[4], IO[3:0] = uio[0..3]
+// Pulls 3 words: cmd (0xEB00), addr_hi (0x1234), addr_lo_mode (0x5600)
+// Pushes 3 words: read_hi (0xDEAD), read_lo (0xBEEF), done marker (0xCAFE)
+.pin IO0 = uio[0], IO1 = uio[1], IO2 = uio[2], IO3 = uio[3], SCK = uo[3], CS_N = uo[4]
+
+.lane 0
+    .pincfg out=IO0,IO1,IO2,IO3 in=IO0 set=SCK,CS_N side=SCK,CS_N side_opt
+    .sercfg msb_first
+    .set PINDIRS = 0x0001   // IO0 output for 1-bit SPI command
+    set pins, {CS_N=1, SCK=0} [8]
+
+    // Phase 1: 1-bit SPI command (0xEB MSB-first on IO0)
+    pull
+    set pins, {CS_N=0, SCK=0} [4]
+    repeat 8 {
+        out pins, 1 side(CS_N=0, SCK=0) [7]
+        nop         side(CS_N=0, SCK=1) [7]
+    }
+
+    // Phase 2: 4-bit Quad output for 24-bit addr + 8-bit mode (8 nibbles MSB-first)
+    .sercfg                 // LSB-first so out pins, 4 drives OSR[3:0] directly onto uio[3:0]
+    .set PINDIRS = 0x000F   // IO[3:0] push-pull outputs
+    ldi R3, 2
+quad_wr_word:
+    pull
+    mov R0, OSR
+    ldi R2, 4
+quad_wr_nib:
+    mov R1, R0
+    shr R1, R1, 12
+    and R1, R1, 0xF
+    mov OSR, R1
+    out pins, 4 side(CS_N=0, SCK=0) [7]
+    nop         side(CS_N=0, SCK=1) [7]
+    shl R0, R0, 4
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz quad_wr_nib
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz quad_wr_word
+
+    // Phase 3: Hi-Z turnaround + 4 dummy clocks
+    .set PINDIRS = 0x0000
+    repeat 4 {
+        set pins, {CS_N=0, SCK=0} [7]
+        set pins, {CS_N=0, SCK=1} [7]
+    }
+
+    // Phase 4: Quad read 4 bytes (2 words x 4 nibbles) from Flash BFM
+    ldi R3, 2
+quad_rd_word:
+    ldi R4, 0
+    ldi R2, 4
+quad_rd_nib:
+    set pins, {CS_N=0, SCK=0} [7]
+    set pins, {CS_N=0, SCK=1} [7]
+    // Wait for 2-FF input synchronizer then sample uio[3:0]
+    mov R1, PINS
+    shr R1, R1, 8
+    and R1, R1, 0xF
+    shl R4, R4, 4
+    or R4, R4, R1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz quad_rd_nib
+    mov ISR, R4
+    push
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz quad_rd_word
+
+    set pins, {CS_N=1, SCK=0} [8]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

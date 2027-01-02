@@ -1,0 +1,53 @@
+// Philips IR RC-5 Transmitter (active-low demodulated IR, idle HIGH on uo[2])
+// 1 bit = 1.778 ms (2 half-bits of 889 us); TPER = 26,670 clks (444.5 us, < 32768)
+// Pulls 16-bit word with 14-bit frame left-aligned in [15:2] (MSB-first)
+.const TPER 26670
+.pin IR = uo[2]
+
+.lane 0
+    .pincfg set=IR
+    set pins, {IR=1}        // idle HIGH
+    .set TPER = TPER
+    pull
+    mov R0, OSR             // R0[15:2] = {SB1, SB2, T, Addr[4:0], Cmd[5:0]}
+    sync 16
+
+    // Idle HIGH (2 ticks = 889 us)
+    set.at pins, {IR=1}
+    set.at pins, {IR=1}
+
+    // 14 bits MSB-first (Manchester, active-low)
+    // '1': HIGH 889 us (2t), LOW 889 us (2t)
+    // '0': LOW  889 us (2t), HIGH 889 us (2t)
+    ldi R2, 14
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z send_zero
+    set.at pins, {IR=1}
+    set.at pins, {IR=1}
+    set.at pins, {IR=0}
+    set.at pins, {IR=0}
+    jmp bit_next
+send_zero:
+    set.at pins, {IR=0}
+    set.at pins, {IR=0}
+    set.at pins, {IR=1}
+    set.at pins, {IR=1}
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+
+    // Trailing idle HIGH (8 ticks = 3.556 ms)
+    repeat 8 {
+        set.at pins, {IR=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

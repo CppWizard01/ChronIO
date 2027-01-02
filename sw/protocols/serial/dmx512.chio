@@ -1,0 +1,52 @@
+// DMX512 Lighting Protocol @ 250 kbaud (8N2, exact TPER = 240 clks = 4.0 us/bit @ 60 MHz)
+// Sends BREAK (120 us LOW) + MAB (16 us HIGH) + 4 bytes (Start code + 3 channels)
+.const TPER 240
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Idle HIGH (4 bit times = 16 us)
+    repeat 4 {
+        set.at pins, {TX=1}
+    }
+
+    // BREAK: 30 bit times LOW (120 us, spec >= 88 us)
+    ldi R1, 30
+brk_loop:
+    set.at pins, {TX=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz brk_loop
+
+    // MAB (Mark After Break): 4 bit times HIGH (16 us, spec >= 8 us)
+    repeat 4 {
+        set.at pins, {TX=1}
+    }
+
+    // 4 bytes in 8N2 (start LOW, 8 LSB-first data bits, 2 stop bits HIGH)
+    ldi R3, 4
+byte_loop:
+    pull
+    set.at pins, {TX=0}     // start bit
+    repeat 8 {
+        out.at pins, 1      // 8 data bits LSB-first
+    }
+    set.at pins, {TX=1}     // stop bit 1
+    set.at pins, {TX=1}     // stop bit 2
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Trailing idle HIGH (4 bit times)
+    repeat 4 {
+        set.at pins, {TX=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

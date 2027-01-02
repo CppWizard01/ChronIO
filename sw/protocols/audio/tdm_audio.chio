@@ -1,0 +1,42 @@
+// 4-Channel 16-bit TDM Audio Transmitter
+// SD = uo[2], BCLK = uo[3], FSYNC = uo[4]
+// Pulls 8x 16-bit samples (2 full 4-channel frames)
+.pin SD = uo[2], BCLK = uo[3], FSYNC = uo[4]
+
+.lane 0
+    .pincfg out=SD set=SD,BCLK,FSYNC side=BCLK,FSYNC side_opt
+    .sercfg msb_first
+    set pins, {FSYNC=0, BCLK=0, SD=0} [8]
+
+    // 2 frames of 4 channels x 16 bits
+    ldi R4, 2
+frame_loop:
+    // 1-BCLK FSYNC pulse (sigrok tdm_audio resets channel/bitcount on rising BCLK with FSYNC=1)
+    set pins, {FSYNC=1, BCLK=0, SD=0} [8]
+    set pins, {FSYNC=1, BCLK=1, SD=0} [8]
+    set pins, {FSYNC=0, BCLK=0, SD=0} [2]
+
+    ldi R3, 4
+ch_loop:
+    pull
+    repeat 16 {
+        out pins, 1 side(FSYNC=0, BCLK=0) [7]
+        nop         side(FSYNC=0, BCLK=1) [7]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz ch_loop
+
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz frame_loop
+
+    // Trailing FSYNC pulse to cleanly mark end of frame 2
+    set pins, {FSYNC=1, BCLK=0, SD=0} [8]
+    set pins, {FSYNC=1, BCLK=1, SD=0} [8]
+    set pins, {FSYNC=0, BCLK=0, SD=0} [8]
+
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

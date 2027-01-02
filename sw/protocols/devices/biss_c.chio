@@ -1,0 +1,73 @@
+// BiSS-C Industrial Position Encoder Master (MA = uo[3], SLO = ui[3])
+// Idle MA=1 -> clocks MA -> waits for SLO ACK(0) -> START(1) -> skips CDS(0)
+// -> reads 16b Position + 8b {nErr, nWarn, inv_CRC6} -> pushes pos, status_crc, 0xCAFE
+.pin MA = uo[3], SLO = ui[3]
+
+.lane 0
+    .pincfg in=SLO set=MA
+    set pins, {MA=1} [12]
+
+    // Wait for ACK=0 (clock MA until SLO goes LOW)
+wait_ack:
+    set pins, {MA=0} [7]
+    set pins, {MA=1} [7]
+    mov R1, PINS
+    shr R1, R1, 3
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.nz wait_ack
+
+    // Wait for START=1
+wait_start:
+    set pins, {MA=0} [7]
+    set pins, {MA=1} [7]
+    mov R1, PINS
+    shr R1, R1, 3
+    and R1, R1, 1
+    cmp R1, 1
+    jmp.nz wait_start
+
+    // Clock past CDS bit (0)
+    set pins, {MA=0} [7]
+    set pins, {MA=1} [7]
+
+    // Read 16-bit position MSB-first
+    ldi R4, 0
+    ldi R2, 16
+pos_loop:
+    set pins, {MA=0} [7]
+    set pins, {MA=1} [7]
+    mov R1, PINS
+    shr R1, R1, 3
+    and R1, R1, 1
+    shl R4, R4, 1
+    or R4, R4, R1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz pos_loop
+    mov ISR, R4
+    push
+
+    // Read 8-bit {nErr, nWarn, inv_CRC6} MSB-first
+    ldi R4, 0
+    ldi R2, 8
+stat_loop:
+    set pins, {MA=0} [7]
+    set pins, {MA=1} [7]
+    mov R1, PINS
+    shr R1, R1, 3
+    and R1, R1, 1
+    shl R4, R4, 1
+    or R4, R4, R1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz stat_loop
+    mov ISR, R4
+    push
+
+    // Return MA idle HIGH
+    set pins, {MA=1} [12]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""
-ChronIO Single-Source-of-Truth ISA Code Generator (Step 2.2)
-Reads isa.yaml and generates:
-  1. hw/lib/chronio_isa.ml (OCaml types, constants & Hardcaml wire slicers)
-  2. sw/chronio_isa.py     (Python ISA dictionaries & bit-field definitions)
-  3. docs/ISA_REFERENCE.md (Auto-generated Markdown ISA reference manual)
-"""
+"""Generate hw/lib/chronio_isa.ml, sw/chronio_isa.py, and docs/ISA_REFERENCE.md from isa.yaml."""
 import re
 from pathlib import Path
 import yaml
@@ -16,9 +10,8 @@ OUT_OCAML = ROOT / "hw" / "lib" / "chronio_isa.ml"
 OUT_PY = ROOT / "sw" / "chronio_isa.py"
 OUT_DOC = ROOT / "docs" / "ISA_REFERENCE.md"
 
-
 def norm_key(k) -> str:
-    """In YAML 1.1, unquoted NULL is parsed as None and ON/OFF as True/False."""
+    # YAML 1.1 parses unquoted NULL/ON/OFF as None/True/False.
     if k is None:
         return "NULL"
     if k is True:
@@ -27,13 +20,10 @@ def norm_key(k) -> str:
         return "OFF"
     return str(k)
 
-
 def norm_dict(d: dict) -> dict:
     return {norm_key(k): v for k, v in d.items()}
 
-
 def parse_format_fields(fmt_str: str):
-    """Parse 'cond[18:15] pin_sel[14:10] addr[9:0]' -> list of (name, msb, lsb, width)."""
     fields = []
     for token in fmt_str.strip().split():
         m = re.match(r"^([A-Za-z0-9_]+)\[(\d+)(?::(\d+))?\]$", token)
@@ -45,7 +35,6 @@ def parse_format_fields(fmt_str: str):
         width = msb - lsb + 1
         fields.append((name, msb, lsb, width))
     return fields
-
 
 def generate_ocaml(isa: dict) -> str:
     num_lanes = isa.get("meta", {}).get("num_lanes", 4)
@@ -167,7 +156,6 @@ def generate_ocaml(isa: dict) -> str:
     ])
     return "\n".join(lines)
 
-
 def generate_python(isa: dict) -> str:
     num_lanes = isa.get("meta", {}).get("num_lanes", 4)
     num_link_lanes = isa.get("meta", {}).get("num_link_lanes", 2)
@@ -223,25 +211,18 @@ ALU_OPS = {alu_ops!r}
 HOST_SPI_CMDS = {host_spi_cmds!r}
 SFRS = {sfr_map!r}
 LINK_SFRS = ('CRCL', 'CRCH', 'POLYL', 'POLYH', 'SERDIV', 'SERCFG', 'LCCFG', 'CRCCHKL', 'CRCCHKH')
-
-
 def encode_cnt4(n: int) -> int:
-    """Encode 4-bit count field (1..16 where 0 encodes 16)."""
     assert 1 <= n <= 16
     return 0 if n == 16 else n
 
-
 def pack_instr(opcode: int, operand: int, delay: int = 0, sideset: int = 0) -> int:
-    """Pack a 32-bit ChronIO instruction word."""
     assert 0 <= opcode < 32
     assert 0 <= delay < 32
     assert 0 <= sideset < 8
     assert 0 <= operand < (1 << 19)
     return ((opcode & 0x1F) << 27) | ((delay & 0x1F) << 22) | ((sideset & 0x7) << 19) | (operand & 0x7FFFF)
 
-
 def unpack_instr(word: int) -> dict:
-    """Unpack top-level fields of a 32-bit ChronIO instruction word."""
     return {{
         "opcode": (word >> 27) & 0x1F,
         "delay": (word >> 22) & 0x1F,
@@ -249,7 +230,6 @@ def unpack_instr(word: int) -> dict:
         "operand": word & 0x7FFFF,
     }}
 '''
-
 
 def generate_markdown(isa: dict) -> str:
     max_op = max(v["val"] for v in norm_dict(isa["opcodes"]).values())
@@ -314,7 +294,6 @@ def generate_markdown(isa: dict) -> str:
 
     return "\n".join(lines) + "\n"
 
-
 def main():
     isa = yaml.safe_load(ISA_YAML.read_text(encoding="utf-8"))
     OUT_OCAML.parent.mkdir(parents=True, exist_ok=True)
@@ -328,7 +307,6 @@ def main():
     print(f"[OK] Generated {OUT_OCAML.relative_to(ROOT)}")
     print(f"[OK] Generated {OUT_PY.relative_to(ROOT)}")
     print(f"[OK] Generated {OUT_DOC.relative_to(ROOT)}")
-
 
 if __name__ == "__main__":
     main()

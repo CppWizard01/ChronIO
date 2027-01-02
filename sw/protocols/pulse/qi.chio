@@ -1,0 +1,83 @@
+// WPC Qi Wireless Power 2 kbps Differential Biphase on uo[2]
+// 1 half-bit (1T) = TPER = 15,000 clks = 250.0 us @ 60 MHz (exact 2,000 bps)
+// Emits 11 preamble '1' bits + 3x 11-bit frames LSB-first (start=0, 8 data, odd parity, stop=1)
+.const TPER 15000
+.pin QI = uo[2]
+
+.lane 0
+    .pincfg set=QI
+    set pins, {QI=0}
+    .set TPER = TPER
+    ldi R4, 0               // current output polarity (0 or 1)
+    sync 16
+
+    // Leading idle LOW (8 ticks = 2 ms)
+    repeat 8 {
+        set.at pins, {QI=0}
+    }
+
+    // 11 preamble '1' bits (each '1' = two 1T alternating pulses)
+    ldi R2, 11
+pre_loop:
+    call emit_1
+    call emit_1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz pre_loop
+
+    // 3x 11-bit frames pulled from TX FIFO (bits [10:0] LSB-first)
+    ldi R3, 3
+byte_loop:
+    pull
+    mov R0, OSR
+    ldi R2, 11
+bit_loop:
+    and R1, R0, 1
+    cmp R1, 0
+    jmp.z bit_zero
+    call emit_1
+    call emit_1
+    jmp bit_next
+bit_zero:
+    call emit_2
+bit_next:
+    shr R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Trailing edge + idle (8 ticks)
+    call emit_2
+    repeat 8 {
+        set.at pins, {QI=0}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+emit_1:
+    xor R4, R4, 1
+    cmp R4, 0
+    jmp.z e1_lo
+    set.at pins, {QI=1}
+    ret
+e1_lo:
+    set.at pins, {QI=0}
+    ret
+
+emit_2:
+    xor R4, R4, 1
+    cmp R4, 0
+    jmp.z e2_lo
+    set.at pins, {QI=1}
+    set.at pins, {QI=1}
+    ret
+e2_lo:
+    set.at pins, {QI=0}
+    set.at pins, {QI=0}
+    ret

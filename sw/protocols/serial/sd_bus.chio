@@ -1,0 +1,55 @@
+// SD Card Native SD Bus (CMD = uo[2] idle HIGH, CLK = uo[3] idle LOW)
+// Emits CMD0 (40 00 00 00 00 95) inline, then pulls 6 words (<= depth-8 FIFO): CMD8 + R7 response
+.pin CMD = uo[2], CLK = uo[3]
+
+.lane 0
+    .pincfg out=CMD set=CMD,CLK side=CLK side_opt
+    .sercfg msb_first
+    set pins, {CLK=0, CMD=1} [8]
+
+    // Token 0: CMD0 (0x4000, 0x0000, 0x0095)
+    ldi R0, 0x4000
+    mov OSR, R0
+    call shift16
+    ldi R0, 0x0000
+    mov OSR, R0
+    call shift16
+    ldi R0, 0x0095
+    mov OSR, R0
+    call shift16
+    call idle8
+
+    // Tokens 1 & 2: CMD8 + R7 response (6 pulled words)
+    ldi R4, 2
+tok_loop:
+    ldi R3, 3
+word_loop:
+    pull
+    call shift16
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz word_loop
+    call idle8
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz tok_loop
+
+    set pins, {CLK=0, CMD=1} [8]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+shift16:
+    repeat 16 {
+        out pins, 1 side(CLK=0) [7]
+        nop         side(CLK=1) [7]
+    }
+    ret
+
+idle8:
+    repeat 8 {
+        set pins, {CLK=0, CMD=1} [7]
+        set pins, {CLK=1, CMD=1} [7]
+    }
+    ret

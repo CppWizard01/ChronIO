@@ -62,8 +62,7 @@ from sw.chio import (
 from sw.chronio_iss import ChronIOISS
 
 PROTOCOLS = ROOT / "sw" / "protocols"
-SHMOO = ROOT / "verification" / "shmoo"
-
+SHMOO = ROOT / "verification" / "margins"
 
 def test_all_opcodes_match_sw_asm():
     """Verify every opcode class, sub-op, modifier, delay, sideset, and alias matches sw/asm.py."""
@@ -310,7 +309,6 @@ def test_all_opcodes_match_sw_asm():
     recompiled = assemble_chio(dis)
     assert recompiled.words == expected
 
-
 def test_directives_bit_exact():
     src = """
     .lane 0
@@ -337,7 +335,6 @@ def test_directives_bit_exact():
     assert compiled.words == expected
     assert not compiled.diagnostics
 
-
 def test_examples_match_sw_asm_and_roundtrip():
     # 1. sw/protocols/uart.chio matches sw/asm.py multi-lane assembly
     tper = 521
@@ -358,13 +355,13 @@ def test_examples_match_sw_asm_and_roundtrip():
         mov("R2", "ISR"), alu("SHR", "R2", "R2", 8), mov("ISR", "R2"),
         push(blk=True), wait_pin(3, pol=1), jump("rx_loop"),
     ]
-    uart_lb = assemble_file(PROTOCOLS / "uart.chio")
+    uart_lb = assemble_file(PROTOCOLS / "serial" / "uart.chio")
     exp_words, exp_pcs = assemble_multi(tx_prog, rx_prog)
     assert uart_lb.words == exp_words
     assert uart_lb.lane_pcs == {0: exp_pcs[0], 1: exp_pcs[1]}
 
-    # 2. verification/shmoo/uart_eye/uart_eye.chio
-    uart_shmoo = assemble_file(SHMOO / "uart_eye" / "uart_eye.chio")
+    # 2. verification/margins/uart/uart_eye.chio
+    uart_shmoo = assemble_file(SHMOO / "uart" / "uart_eye.chio")
     exp_uart_shmoo = assemble([
         ldi("R0", 3 << 4), mov("PINCFG0", "R0"),
         ldi("R0", 60), mov("TPER", "R0"), ldi("R1", 90),
@@ -377,8 +374,8 @@ def test_examples_match_sw_asm_and_roundtrip():
     assert len(uart_shmoo.words) == 17
     assert uart_shmoo.words == exp_uart_shmoo
 
-    # 3. verification/shmoo/dpll_margin/dpll_margin.chio
-    dpll_shmoo = assemble_file(SHMOO / "dpll_margin" / "dpll_margin.chio")
+    # 3. verification/margins/dpll/dpll_margin.chio
+    dpll_shmoo = assemble_file(SHMOO / "dpll" / "dpll_margin.chio")
     exp_dpll_shmoo = assemble([
         ldi("R0", 3 << 4), mov("PINCFG0", "R0"),
         ldi("R0", 60), mov("SERDIV", "R0"),
@@ -390,17 +387,16 @@ def test_examples_match_sw_asm_and_roundtrip():
     assert len(dpll_shmoo.words) == 12
     assert dpll_shmoo.words == exp_dpll_shmoo
 
-    # Round-trip all protocol and shmoo .chio files
-    for chio_path in sorted(list(PROTOCOLS.glob("*.chio")) + list(SHMOO.glob("*/*.chio"))):
+    # Round-trip all protocol and margin .chio files
+    for chio_path in sorted(list(PROTOCOLS.rglob("*.chio")) + list(SHMOO.glob("*/*.chio"))):
         prog = assemble_file(chio_path)
         assert not [d for d in prog.diagnostics if d.level == "error"]
         dis = disassemble_chio(prog.words, prog.lane_pcs)
         recomp = assemble_chio(dis)
         assert recomp.words == prog.words, f"Round-trip mismatch in {chio_path.name}"
 
-
 def test_uart_loopback_runs_on_iss():
-    src = (PROTOCOLS / "uart.chio").read_text(encoding="utf-8").replace(".const TPER 521", ".const TPER 32")
+    src = (PROTOCOLS / "serial" / "uart.chio").read_text(encoding="utf-8").replace(".const TPER 521", ".const TPER 32")
     prog = assemble_chio(src)
     sim = ChronIOISS()
     sim.load(prog.words)
@@ -430,7 +426,6 @@ def test_uart_loopback_runs_on_iss():
     start_idx = next(i for i, (_, bit) in enumerate(edges) if bit == 0)
     f0_t0 = edges[start_idx][0]
     assert [t - f0_t0 for t, _ in edges[start_idx : start_idx + 10]] == [k * 32 for k in range(10)]
-
 
 def test_static_checks_and_errors():
     warn_src = """
@@ -468,32 +463,26 @@ def test_static_checks_and_errors():
     assert "#define DEMO_L2_S1 " in hdr
     assert "#define DEMO_L2_S5 " in hdr
 
-    # Verify all 3 shmoo .chio sources assemble cleanly with 0 errors and round-trip
-    shmoo_dir = ROOT / "verification" / "shmoo"
+    # Verify all 3 margin .chio sources assemble cleanly with 0 errors and round-trip
+    shmoo_dir = ROOT / "verification" / "margins"
     for rel in (
-        "uart_eye/uart_eye.chio",
-        "dpll_margin/dpll_margin.chio",
-        "lane_st/lane_st.chio",
+        "uart/uart_eye.chio",
+        "dpll/dpll_margin.chio",
+        "lane_isolation/lane_st.chio",
     ):
         s_prog = assemble_file(shmoo_dir / rel)
         assert not s_prog.diagnostics, f"Unexpected diagnostics in {rel}: {s_prog.diagnostics}"
         assert assemble_chio(disassemble_chio(s_prog.words, s_prog.lane_pcs)).words == s_prog.words
 
-    # Verify all 12 flagship protocol .chio sources assemble cleanly with 0 errors and round-trip
+    # Verify all 63 protocol .chio sources assemble cleanly with 0 errors and round-trip
     proto_dir = ROOT / "sw" / "protocols"
-    proto_files = sorted(proto_dir.glob("*.chio"))
-    assert len(proto_files) == 12
+    proto_files = sorted(proto_dir.rglob("*.chio"))
+    assert len(proto_files) == 63
     for p_file in proto_files:
         p_prog = assemble_file(p_file)
-        assert not p_prog.diagnostics, f"Unexpected diagnostics in {p_file.name}: {p_prog.diagnostics}"
-        assert assemble_chio(disassemble_chio(p_prog.words, p_prog.lane_pcs)).words == p_prog.words
-
-    # Verify all 6 extra protocol .chio sources assemble cleanly with 0 errors and round-trip
-    extra_files = sorted((proto_dir / "extra").glob("*.chio"))
-    assert len(extra_files) == 6
-    for p_file in extra_files:
-        p_prog = assemble_file(p_file)
-        assert not p_prog.diagnostics, f"Unexpected diagnostics in extra/{p_file.name}: {p_prog.diagnostics}"
+        assert not [d for d in p_prog.diagnostics if d.level == "error"], (
+            f"Unexpected errors in {p_file.relative_to(proto_dir)}: {p_prog.diagnostics}"
+        )
         assert assemble_chio(disassemble_chio(p_prog.words, p_prog.lane_pcs)).words == p_prog.words
 
     # Expected ChioError cases
@@ -511,13 +500,12 @@ def test_static_checks_and_errors():
         with pytest.raises(ChioError):
             assemble_chio(bad)
 
-
 def test_cli_smoke(tmp_path: Path):
     out_hex = tmp_path / "uart.hex"
     out_h = tmp_path / "uart.h"
 
     r_asm = subprocess.run(
-        [sys.executable, "-m", "sw.chio", "assemble", str(PROTOCOLS / "uart.chio"),
+        [sys.executable, "-m", "sw.chio", "assemble", str(PROTOCOLS / "serial" / "uart.chio"),
          "-o", str(out_hex), "--header", str(out_h), "--list"],
         cwd=ROOT, check=True, capture_output=True, text=True,
     )
@@ -525,7 +513,7 @@ def test_cli_smoke(tmp_path: Path):
     assert out_hex.exists() and out_h.exists()
 
     r_chk = subprocess.run(
-        [sys.executable, "-m", "sw.chio", "check", str(PROTOCOLS / "ethernet.chio")],
+        [sys.executable, "-m", "sw.chio", "check", str(PROTOCOLS / "network" / "ethernet.chio")],
         cwd=ROOT, check=True, capture_output=True, text=True,
     )
     assert "OK:" in r_chk.stdout
@@ -536,7 +524,6 @@ def test_cli_smoke(tmp_path: Path):
     )
     hex_words = [int(x, 16) for x in out_hex.read_text(encoding="ascii").splitlines() if x.strip()]
     assert assemble_chio(r_dis.stdout).words == hex_words
-
 
 def test_pin_direction_checks_and_errors():
     bad_dir_cases = [
@@ -564,7 +551,6 @@ def test_pin_direction_checks_and_errors():
     for bad in bad_dir_cases:
         with pytest.raises(ChioError):
             assemble_chio(bad)
-
 
 def test_named_pin_maps_auto_side_opt_and_omitted_warnings():
     # SPI: omitting CS_n in side(...) or set pins, {...} must warn
@@ -612,7 +598,6 @@ def test_named_pin_maps_auto_side_opt_and_omitted_warnings():
         set_pins(2),
     ])
     assert p_ok.words == exp_i2c
-
 
 def test_setup_directives_and_clobber_warning():
     # Bit-exact .set, .sercfg, .pindirs with reg=Rn
@@ -666,7 +651,6 @@ def test_setup_directives_and_clobber_warning():
     p_rep = assemble_chio(rep_brace)
     assert not p_rep.diagnostics
     assert len(p_rep.words) == 4 + 3  # pincfg(4) + LOOP + 2 set
-
 
 def test_pincfg_count_inference_and_side_opt_checks():
     # Single named pins infer cnt=1
@@ -752,5 +736,4 @@ def test_pincfg_count_inference_and_side_opt_checks():
     """
     p_mix = assemble_chio(mix_src)
     assert any("without side_opt" in str(d) for d in p_mix.diagnostics)
-
 

@@ -1,0 +1,97 @@
+// DCF77 Time Signal Transmitter (60-bit minute frame) on uo[2]
+// Real-time default: TPER = 30,000 clks (0.5 ms/tick @ 60 MHz -> 200 ticks = 100 ms, 2000 ticks = 1 s)
+// Pulls 4x 16-bit words (59 bits LSB-first: bits 0..58)
+.const TPER 30000
+.pin DATA = uo[2]
+
+.lane 0
+    .pincfg set=DATA
+    set pins, {DATA=0}
+    .set TPER = TPER
+    sync 16
+
+    // Pre-minute marker: 100 ms HIGH (200 ticks) + 1900 ms LOW (3800 ticks)
+    // Gives a 2000 ms rising-to-rising gap so dcf77 locks onto bit 0
+    ldi R1, 200
+pre_hi:
+    set.at pins, {DATA=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz pre_hi
+
+    ldi R4, 38
+pre_lo_outer:
+    ldi R1, 100
+pre_lo_inner:
+    set.at pins, {DATA=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz pre_lo_inner
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz pre_lo_outer
+
+    // Emit 59 bits (bits 0..58) LSB-first from 4 pulled words (16, 16, 16, 11)
+    ldi R5, 4
+word_loop:
+    pull
+    mov R0, OSR
+    ldi R3, 16
+    cmp R5, 1
+    jmp.nz bit_loop
+    ldi R3, 11
+bit_loop:
+    and R2, R0, 1
+    cmp R2, 0
+    jmp.z bit_zero
+    // Bit '1': 200 ms HIGH (400 ticks) + 800 ms LOW (1600 ticks)
+    ldi R4, 4
+    call hi_blocks
+    ldi R4, 16
+    call lo_blocks
+    jmp bit_next
+bit_zero:
+    // Bit '0': 100 ms HIGH (200 ticks) + 900 ms LOW (1800 ticks)
+    ldi R4, 2
+    call hi_blocks
+    ldi R4, 18
+    call lo_blocks
+bit_next:
+    shr R0, R0, 1
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz bit_loop
+    sub R5, R5, 1
+    cmp R5, 0
+    jmp.nz word_loop
+
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Emit R4 x 100 ticks HIGH / LOW
+hi_blocks:
+    ldi R1, 100
+hb_in:
+    set.at pins, {DATA=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz hb_in
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz hi_blocks
+    ret
+
+lo_blocks:
+    ldi R1, 100
+lb_in:
+    set.at pins, {DATA=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz lb_in
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz lo_blocks
+    ret

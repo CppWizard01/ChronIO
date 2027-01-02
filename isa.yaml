@@ -287,12 +287,12 @@ sfrs:
     val: 0x17
     access: "RW"
     reset_val: 0x0000
-    desc: "Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en"
+    desc: "Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en, Bit[8]=stream_en, Bit[9]=crc_auto"
   STATUS:
     val: 0x18
     access: "R"
     reset_val: 0x0000
-    desc: "Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL"
+    desc: "Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[11:8]=TX_LVL, Bits[15:12]=RX_LVL"
   EVT:
     val: 0x19
     access: "RW"

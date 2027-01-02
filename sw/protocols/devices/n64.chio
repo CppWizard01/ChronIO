@@ -1,0 +1,64 @@
+// Nintendo 64 Joybus 1-Wire Open-Drain Protocol on uio[0]
+// TPER = 60 clks (1.0 us/tick @ 60 MHz): '0' = 3 us L + 1 us H, '1' = 1 us L + 3 us H
+// Console sends 0x01 poll + stop bit (1L+2H), releases uio[0] for controller 32-bit reply
+.const TPER 60
+
+.lane 0
+    .pincfg set=uio[0]
+    .set PINDIRS = 0x0101   // uio[0] open-drain (0=LOW, 1=Hi-Z)
+    .set TPER = TPER
+    set pins, {uio[0]=1}
+    pull
+    mov R0, OSR             // 8-bit poll command (0x01)
+    sync 16
+
+    // Idle HIGH (6 us)
+    repeat 6 {
+        set.at pins, {uio[0]=1}
+    }
+
+    // Send 8 bits MSB-first
+    ldi R2, 8
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 7
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z send_zero
+    // Bit '1': 1 us LOW, 3 us HIGH
+    set.at pins, {uio[0]=0}
+    set.at pins, {uio[0]=1}
+    set.at pins, {uio[0]=1}
+    set.at pins, {uio[0]=1}
+    jmp bit_next
+send_zero:
+    // Bit '0': 3 us LOW, 1 us HIGH
+    set.at pins, {uio[0]=0}
+    set.at pins, {uio[0]=0}
+    set.at pins, {uio[0]=0}
+    set.at pins, {uio[0]=1}
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+
+    // Console stop bit: 1 us LOW, 1 us HIGH, THEN release line to controller BFM
+    set.at pins, {uio[0]=0}
+    set.at pins, {uio[0]=1}
+    wait time
+    .set PINDIRS = 0x0000   // release line to controller BFM
+    sync 16                 // start fresh timed epoch after wait time
+
+    // Wait 200 us for controller 32-bit response (~135 us) + margin
+    ldi R1, 200
+wait_resp:
+    set.at pins, {uio[0]=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz wait_resp
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

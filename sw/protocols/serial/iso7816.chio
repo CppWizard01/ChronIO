@@ -1,0 +1,122 @@
+// ISO/IEC 7816-3 Smart Card T=0 Half-Duplex (Chip Supplies Card Clock + I/O)
+// Lane 0: Supplies continuous 1.875 MHz card CLK on uo[3] (TPER = 16 -> 32 sys clks/period)
+// Lane 1: Half-duplex T=0 I/O on uio[0] (open-drain, 1 ETU = 16 card clks = 512 sys clks)
+//         8E2 framing: start(0), 8 data bits LSB-first, HW even parity, 2 guard stop bits(1,1)
+//
+// Host TX FIFO (Lane 1): [cmd0, cmd1] (e.g. 0x00, 0xA4 = SELECT APDU prefix)
+// Host RX FIFO (Lane 1): [sw1_sw2_word (0x9000), 0xCAFE]
+.const TPER_CLK 16
+.const TPER_ETU 512
+.pin CLK = uo[3], IO = uio[0]
+
+.lane 0 // Continuous ISO 7816 Smart Card clock generator (1.875 MHz)
+    .pincfg set=CLK
+    set pins, {CLK=0}
+    .set TPER = TPER_CLK
+    wait evt 1                  // start CLK when Lane 1 is ready
+    sync 20
+clk_loop:
+    set.at pins, {CLK=1}
+    set.at pins, {CLK=0}
+    jmp.evt clk_stop            // stop cleanly when Lane 1 finishes exchange (EVT[0])
+    jmp clk_loop
+clk_stop:
+    wait time
+    halt
+
+.lane 1 // Half-duplex T=0 controller (1 ETU = 512 sys clks = 16 card clocks)
+    .pincfg in=IO set=IO
+    .set PINDIRS = 0x0101       // open-drain IO
+    set pins, {IO=1}
+    .set TPER = TPER_ETU
+
+    pull
+    mov R3, OSR                 // cmd byte 0 (0x00)
+    pull
+    mov R4, OSR                 // cmd byte 1 (0xA4)
+
+    sig 1                       // turn ON Smart Card CLK (Lane 0)
+    sync 32
+    repeat 2 {
+        set.at pins, {IO=1}     // 2 ETU idle HIGH
+    }
+
+    // Transmit 2 command bytes (8E2 LSB-first)
+    mov R0, R3
+    call tx_byte
+    mov R0, R4
+    call tx_byte
+    wait time
+
+    // Release IO line for half-duplex card response
+    .set PINDIRS = 0x0000
+    ldi R1, TPER_ETU / 2        // half-ETU offset for mid-bit sampling
+
+    // Receive SW1 (e.g. 0x90)
+    call rx_byte
+    shl R5, R0, 8
+
+    // Receive SW2 (e.g. 0x00)
+    call rx_byte
+    or R5, R5, R0
+
+    // Stop card clock cleanly
+    sig 0
+    mov ISR, R5
+    push                        // push (SW1 << 8) | SW2
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Transmit 1 byte in 8E2 (start=0, 8 data LSB-first, even parity, 2 stop bits)
+tx_byte:
+    and R0, R0, 0xFF
+    par R5, R0                  // HW even parity
+    set.at pins, {IO=0}         // start bit
+    ldi X, 7
+tx_bit:
+    btst R0, 0
+    jmp.z tx_z
+    set.at pins, {IO=1}
+    jmp tx_n
+tx_z:
+    set.at pins, {IO=0}
+tx_n:
+    shr R0, R0, 1
+    jmp.x_dec tx_bit
+    // Even parity bit
+    btst R5, 0
+    jmp.z tx_pz
+    set.at pins, {IO=1}
+    jmp tx_stop
+tx_pz:
+    set.at pins, {IO=0}
+tx_stop:
+    set.at pins, {IO=1}         // stop / guard bit 1
+    set.at pins, {IO=1}         // stop / guard bit 2
+    ret
+
+// Receive 1 byte in 8E1 (start-bit edge sync, 8 data LSB-first + even parity check)
+rx_byte:
+    wait.sync fall pin(IO)
+    mov R0, TCMP
+    add R0, R0, R1              // TCMP = edge + 1.5 ETU
+    mov TCMP, R0
+    repeat 8 {
+        in.at pins, 1           // 8 data bits LSB-first -> ISR[15:8]
+    }
+    in.at pins, 1               // sample even parity bit (9th bit)
+    mov R2, ISR
+    shr R0, R2, 7
+    and R0, R0, 0xFF            // data byte in R0
+    shr R2, R2, 15
+    and R2, R2, 1               // received parity in R2
+    par R6, R0                  // expected even parity
+    cmp R2, R6
+    jmp.z rx_ok
+    // On parity mismatch, invert sentinel bit in R0 (causes test assertion failure)
+    xor R0, R0, 0xFF
+rx_ok:
+    wait high pin(IO)
+    ret

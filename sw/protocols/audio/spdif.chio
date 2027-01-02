@@ -1,0 +1,111 @@
+// S/PDIF Biphase-Mark Audio Transmitter on uo[2]
+// 1T = TPER = 80 clks (1.333 us @ 60 MHz -> exact +/-0 cycle biphase-mark edges, LATE=0)
+// Emits 3 subframes:
+//   Subframe 0: Preamble B (3T,1T,1T,3T) + 28 bits (calibrates sigrok 1T/2T/3T)
+//   Subframe 1: Preamble W (3T,2T,1T,2T) + 28 bits (pulled from TX FIFO)
+//   Subframe 2: Preamble M (3T,3T,1T,1T) + 28 bits (pulled from TX FIFO)
+// Each subframe pulls 2x 16-bit words (LSB-first: word0 = bits[15:0], word1 = bits[27:16])
+.const TPER 80
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    set pins, {TX=0}
+    .set TPER = TPER
+    ldi R4, 0               // current output polarity (0 or 1)
+    sync 24                 // 20 clks to first set.at (+4 slack)
+
+    // Subframe 0: Preamble B [3, 1, 1, 3]
+    call emit_3
+    call emit_1
+    call emit_1
+    call emit_3
+    call send_28
+
+    // Subframe 1: Preamble W [3, 2, 1, 2]
+    call emit_3
+    call emit_2
+    call emit_1
+    call emit_2
+    call send_28
+
+    // Subframe 2: Preamble M [3, 3, 1, 1]
+    call emit_3
+    call emit_3
+    call emit_1
+    call emit_1
+    call send_28
+
+    // Trailing pulse edge so final bit flushes
+    call emit_2
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Emit 28 biphase-mark data bits (LSB-first from 2 pulled 16-bit words: 16 + 12)
+send_28:
+    ldi R5, 2
+s28_word:
+    pull
+    mov R0, OSR
+    ldi R3, 16
+    cmp R5, 1
+    jmp.nz s28_bit
+    ldi R3, 12
+s28_bit:
+    and R2, R0, 1
+    cmp R2, 0
+    jmp.z s28_zero
+    call emit_1
+    call emit_1
+    jmp s28_next
+s28_zero:
+    call emit_2
+s28_next:
+    shr R0, R0, 1
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz s28_bit
+    sub R5, R5, 1
+    cmp R5, 0
+    jmp.nz s28_word
+    ret
+
+// Toggle polarity R4 and hold for 1T / 2T / 3T ticks
+emit_1:
+    xor R4, R4, 1
+    cmp R4, 0
+    jmp.z e1_lo
+    set.at pins, {TX=1}
+    ret
+e1_lo:
+    set.at pins, {TX=0}
+    ret
+
+emit_2:
+    xor R4, R4, 1
+    cmp R4, 0
+    jmp.z e2_lo
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    ret
+e2_lo:
+    set.at pins, {TX=0}
+    set.at pins, {TX=0}
+    ret
+
+emit_3:
+    xor R4, R4, 1
+    cmp R4, 0
+    jmp.z e3_lo
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    ret
+e3_lo:
+    set.at pins, {TX=0}
+    set.at pins, {TX=0}
+    set.at pins, {TX=0}
+    ret

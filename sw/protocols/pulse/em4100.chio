@@ -1,0 +1,67 @@
+// RFID EM4100 Manchester Frame (125 kHz / 64 = 1953.125 bps, half-bit = 256 us)
+// TPER = 15,360 clks (256.0 us @ 60 MHz, exact 0.00% error) on uo[2]
+// Pulls 4x 16-bit words = 64 bits MSB-first (9-bit '1' header + 10x[4b+rowP] + 4 colP + stop '0')
+.const TPER 15360
+.pin DATA = uo[2]
+
+.lane 0
+    .pincfg set=DATA
+    set pins, {DATA=0}
+    .set TPER = TPER
+
+    // Pull 4 words once into R4..R7, then emit 2 full frames for clean decoder lock
+    pull
+    mov R4, OSR
+    pull
+    mov R5, OSR
+    pull
+    mov R6, OSR
+    pull
+    mov R7, OSR
+
+    sync 48                 // anchor first edge after setup/pulls (40 clks -> +8 slack)
+    ldi R3, 2               // 2 frames
+frame_loop:
+    mov R0, R4
+    call send_word
+    mov R0, R5
+    call send_word
+    mov R0, R6
+    call send_word
+    mov R0, R7
+    call send_word
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz frame_loop
+
+    // Trailing idle LOW (4 half-bits)
+    repeat 4 {
+        set.at pins, {DATA=0}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Emit 16 bits MSB-first in Manchester (active-high: '1' = LOW->HIGH, '0' = HIGH->LOW)
+send_word:
+    ldi R2, 16
+sw_loop:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z sw_zero
+    set.at pins, {DATA=0}
+    set.at pins, {DATA=1}
+    jmp sw_next
+sw_zero:
+    set.at pins, {DATA=1}
+    set.at pins, {DATA=0}
+sw_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz sw_loop
+    ret

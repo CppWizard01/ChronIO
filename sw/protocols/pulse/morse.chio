@@ -1,0 +1,57 @@
+// Morse Code Transmitter: "SOS" (... --- ...) on uo[2] (idle LOW)
+// Dot unit = 100 us (TPER = 3,000 clks = 50 us/tick @ 60 MHz; 2 ticks = 1 unit)
+.const TPER 3000
+.pin KEY = uo[2]
+
+.lane 0
+    .pincfg set=KEY
+    set pins, {KEY=0}       // idle LOW
+    .set TPER = TPER
+    sync 16
+
+    // Leading silence (6 ticks = 3u)
+    repeat 6 {
+        set.at pins, {KEY=0}
+    }
+
+    // S: . . . (each dot = 2t H + 2t L, then +4t L for 3u letter gap)
+    repeat 3 {
+        set.at pins, {KEY=1}
+        set.at pins, {KEY=1}
+        set.at pins, {KEY=0}
+        set.at pins, {KEY=0}
+    }
+    repeat 4 {
+        set.at pins, {KEY=0}
+    }
+
+    // O: - - - (each dash = 6t H + 2t L, then +4t L for 3u letter gap)
+    ldi R1, 3
+o_loop:
+    repeat 6 {
+        set.at pins, {KEY=1}
+    }
+    set.at pins, {KEY=0}
+    set.at pins, {KEY=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz o_loop
+    repeat 4 {
+        set.at pins, {KEY=0}
+    }
+
+    // S: . . . (then +12t L for 7u word gap to flush final letter)
+    repeat 3 {
+        set.at pins, {KEY=1}
+        set.at pins, {KEY=1}
+        set.at pins, {KEY=0}
+        set.at pins, {KEY=0}
+    }
+    repeat 14 {
+        set.at pins, {KEY=0}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

@@ -1,0 +1,28 @@
+// Microwire 3-wire Serial Bus (1 MHz SK, CS active HIGH)
+// SI = uo[2], SK = uo[3], CS = uo[4], SO = ui[3]
+// Pulls 1x 16-bit word (left-aligned 9-bit READ cmd [15:7] + 7 zero bits) and clocks 1 more zero bit
+.pin SI = uo[2], SK = uo[3], CS = uo[4], SO = ui[3]
+
+.lane 0
+    .pincfg out=SI in=SO set=SI,SK,CS side=SK,CS side_opt
+    .sercfg msb_first
+    set pins, {CS=0, SK=0, SI=0} [8]
+
+    pull
+    set pins, {CS=1, SK=0, SI=0} [8]
+
+    // Shift 16 bits MSB-first on SI (start=1, op=10, addr=010101, 7 dummy clocks for SO)
+    repeat 16 {
+        out pins, 1 side(CS=1, SK=0) [14]
+        nop         side(CS=1, SK=1) [14]
+    }
+    // 17th clock for final SO bit (8 total data bits from target)
+    set pins, {CS=1, SK=0, SI=0} [14]
+    set pins, {CS=1, SK=1, SI=0} [14]
+    set pins, {CS=1, SK=0, SI=0} [8]
+    set pins, {CS=0, SK=0, SI=0} [12]
+
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

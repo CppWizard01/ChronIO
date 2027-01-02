@@ -1,0 +1,108 @@
+// Apple Desktop Bus (ADB) — Bidirectional Precise Pulse-Width Signaling
+// Single open-drain wire: ADB = uio[0]
+// TX tick: TPER = 300 clks (5.000 us exact @ 60 MHz):
+//   Attention: 800 us LOW (160 ticks)
+//   Sync:       70 us HIGH (14 ticks)
+//   Bit '0':    65 us LOW (13 ticks) + 35 us HIGH (7 ticks)
+//   Bit '1':    35 us LOW (7 ticks)  + 65 us HIGH (13 ticks)
+//   Stop bit:   70 us LOW (14 ticks)
+// RX threshold: TPER = 3000 clks (50.0 us midpoint @ 60 MHz):
+//   wait.sync fall pin(ADB) + in.at pins, 1 samples exact 50.0 us midpoint!
+//
+// Host TX FIFO: [cmd8] (e.g. 0x3C = Addr 3, Talk R0)
+// Host RX FIFO: [reply16 (e.g. 0xA53C), 0xCAFE]
+.const TPER_TX 300
+.const TPER_MID 3000
+.pin ADB = uio[0]
+
+.lane 0
+    .pincfg in=ADB set=ADB
+    .sercfg msb_first
+    .set PINDIRS = 0x0101       // open-drain ADB
+    set pins, {ADB=1}
+    .set TPER = TPER_TX
+
+    pull
+    mov R3, OSR                 // 8-bit command (MSB-first)
+
+    sync 24
+    // Idle HIGH (20 us)
+    repeat 4 {
+        set.at pins, {ADB=1}
+    }
+
+    // Attention pulse: 800 us LOW (160 x 5 us)
+    ldi R1, 160
+attn_loop:
+    set.at pins, {ADB=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz attn_loop
+
+    // Sync pulse: 70 us HIGH (14 x 5 us)
+    repeat 14 {
+        set.at pins, {ADB=1}
+    }
+
+    // 8 command bits MSB-first
+    mov R0, R3
+    ldi X, 7
+tx_bit:
+    btst R0, 7
+    jmp.z tx_zero
+    // Bit '1': 35 us LOW (7) + 65 us HIGH (13)
+    repeat 7 {
+        set.at pins, {ADB=0}
+    }
+    repeat 13 {
+        set.at pins, {ADB=1}
+    }
+    jmp tx_next
+tx_zero:
+    // Bit '0': 65 us LOW (13) + 35 us HIGH (7)
+    repeat 13 {
+        set.at pins, {ADB=0}
+    }
+    repeat 7 {
+        set.at pins, {ADB=1}
+    }
+tx_next:
+    shl R0, R0, 1
+    jmp.x_dec tx_bit
+
+    // Stop bit: 70 us LOW (14) then release bus
+    repeat 14 {
+        set.at pins, {ADB=0}
+    }
+    set.at pins, {ADB=1}
+    wait time
+    .set PINDIRS = 0x0000       // release ADB line for device reply
+
+    // Switch TPER -> 50.0 us midpoint threshold for device reply RX
+    .set TPER = TPER_MID
+
+    // Device Start bit ('1' — discard)
+    wait.sync fall pin(ADB)
+    in.at pins, 1
+    wait high pin(ADB)
+
+    // Clear ISR and receive 16 reply bits MSB-first (each sampled at +50.0 us!)
+    ldi R0, 0
+    mov ISR, R0
+    ldi X, 15
+rx_bit:
+    wait.sync fall pin(ADB)
+    in.at pins, 1
+    wait high pin(ADB)
+    jmp.x_dec rx_bit
+
+    // Wait for Stop bit
+    wait fall pin(ADB)
+    wait high pin(ADB)
+
+    // Push decoded 16-bit reply + completion token
+    push
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

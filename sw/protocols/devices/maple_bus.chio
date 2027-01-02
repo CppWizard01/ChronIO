@@ -1,0 +1,122 @@
+// SEGA Dreamcast Maple Bus (2-wire alternating clock/data SDCKA/SDCKB)
+// SDCKA = uo[2], SDCKB = uo[3]
+// TPER = 48 clks (800 ns per phase @ 60 MHz)
+//
+// Pre-pulls 4 big-endian 16-bit words (8 bytes: Size, SrcAP, DstAP, Cmd, Data[0..3])
+// into registers before `sync 24`, computes the 9th XOR checksum byte on-chip,
+// and emits Start + 9 bytes (MSB-first) + End with zero FIFO stalls (static PASS).
+.const TPER 48
+.pin SDCKA = uo[2], SDCKB = uo[3]
+
+.lane 0
+    .pincfg set=SDCKA,SDCKB
+    .set TPER = TPER
+    set pins, {SDCKA=1, SDCKB=1} [4]
+
+    // Pre-load 4 words (8 bytes) before timed section
+    pull
+    mov R2, OSR             // [Size, SrcAP]
+    pull
+    mov R3, OSR             // [DstAP, Cmd]
+    pull
+    mov R4, OSR             // [Data0, Data1]
+    pull
+    mov R7, OSR             // [Data2, Data3]
+    ldi R5, 0               // running XOR checksum
+
+    sync 24
+
+    // --- Start pattern: SDCKA=0 while SDCKB toggles 4 falling edges, then both HIGH ---
+    set.at pins, {SDCKA=0, SDCKB=1}
+    repeat 4 {
+        set.at pins, {SDCKA=0, SDCKB=0}
+        set.at pins, {SDCKA=0, SDCKB=1}
+    }
+    set.at pins, {SDCKA=1, SDCKB=1}
+    set.at pins, {SDCKA=1, SDCKB=0}
+
+    // --- 8 frame bytes (MSB-first, 4 pairs per byte) ---
+    mov R1, R2
+    shr R1, R1, 8
+    call send_byte          // Size
+    mov R1, R2
+    and R1, R1, 0xFF
+    call send_byte          // SrcAP
+
+    mov R1, R3
+    shr R1, R1, 8
+    call send_byte          // DstAP
+    mov R1, R3
+    and R1, R1, 0xFF
+    call send_byte          // Cmd
+
+    mov R1, R4
+    shr R1, R1, 8
+    call send_byte          // Data0
+    mov R1, R4
+    and R1, R1, 0xFF
+    call send_byte          // Data1
+
+    mov R1, R7
+    shr R1, R1, 8
+    call send_byte          // Data2
+    mov R1, R7
+    and R1, R1, 0xFF
+    call send_byte          // Data3
+
+    // --- 9th byte: computed XOR checksum ---
+    mov R1, R5
+    call send_byte
+
+    // --- End pattern: 2x SDCKA falling while SDCKB=0, then both HIGH ---
+    set.at pins, {SDCKA=0, SDCKB=0}
+    set.at pins, {SDCKA=1, SDCKB=0}
+    set.at pins, {SDCKA=0, SDCKB=0}
+    set.at pins, {SDCKA=1, SDCKB=1}
+    wait time
+
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Send byte in R1[7:0] MSB-first; updates running XOR checksum in R5.
+// Entry/exit bus state: SDCKA=1, SDCKB=0.
+send_byte:
+    and R1, R1, 0xFF
+    xor R5, R5, R1
+    ldi R6, 3               // 4 bit-pairs (X = R6)
+pair_loop:
+    // Phase A: bit 7 on SDCKB, clocked by SDCKA falling
+    mov R0, R1
+    shr R0, R0, 7
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z pa_zero
+    set.at pins, {SDCKA=1, SDCKB=1}
+    set.at pins, {SDCKA=0, SDCKB=1}
+    jmp pa_done
+pa_zero:
+    set.at pins, {SDCKA=1, SDCKB=0}
+    set.at pins, {SDCKA=0, SDCKB=0}
+pa_done:
+    set.at pins, {SDCKA=0, SDCKB=1}
+
+    // Phase B: bit 6 on SDCKA, clocked by SDCKB falling
+    mov R0, R1
+    shr R0, R0, 6
+    and R0, R0, 1
+    cmp R0, 0
+    jmp.z pb_zero
+    set.at pins, {SDCKA=1, SDCKB=1}
+    set.at pins, {SDCKA=1, SDCKB=0}
+    jmp pb_done
+pb_zero:
+    set.at pins, {SDCKA=0, SDCKB=1}
+    set.at pins, {SDCKA=0, SDCKB=0}
+pb_done:
+    set.at pins, {SDCKA=1, SDCKB=0}
+
+    shl R1, R1, 2
+    jmp.x_dec pair_loop
+    ret

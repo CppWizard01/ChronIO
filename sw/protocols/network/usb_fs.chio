@@ -34,8 +34,7 @@
     sig 0                   // launch RX
     out.ser.autopull pins, 16 // 0-gap differential NRZI + 6-ones stuffing
     wait ser
-    nop [10]
-    set pins, {DM=0, DP=0} [4] // SE0 EOP: D+=0, D-=0 (20 clks)
+    set pins, {DM=0, DP=0} [8] // SE0 EOP right after final FCS bit (36 clks = 0.60 us)
     set pins, {DM=0, DP=1}  // return to idle J
     halt
 
@@ -66,13 +65,12 @@ wait_rx3:
     shr R0, R0, 12
     cmp R0, 3
     jmp.c wait_rx3          // wait until SYNC_PID, payload, and FCS arrive
-    cdr.rst                 // stop streaming mode
-    nop                     // let final crc_auto update settle
-    crc.chk                 // verify USB CRC-16 residue == 0xB001
+    cdr.rst                 // stop streaming mode immediately
+    wait pin2 both_low      // detect SE0 end-of-packet (D+=0, D-=0) before crc/push latency
+    crc.chk                 // verify USB CRC-16 residue == 0xB001 (settled during SE0 wait)
     mov R0, STATUS
     mov ISR, R0
     push                    // report STATUS (bit 5 = CRCOK)
-    wait pin2 both_low      // detect SE0 end-of-packet (D+=0, D-=0)
     ldi R0, 0x005E          // marker confirming SE0 seen
     mov ISR, R0
     push

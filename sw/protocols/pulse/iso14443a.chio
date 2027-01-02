@@ -1,0 +1,98 @@
+// ISO/IEC 14443A PCD Modified Miller Encoding (106 kbps @ 60 MHz)
+// 1/4-bit tick: TPER = 142 clks (2.367 us pause, 568 clks/bit = 105.63 kbps, -0.3% err)
+// Sequences (each 4 ticks = 1 bit cell, idle = HIGH):
+//   X (bit 1):            [1, 1, 0, 1]   (pause at middle)
+//   Z (bit 0 after 0/SOF): [0, 1, 1, 1]  (pause at start)
+//   Y (bit 0 after 1):    [1, 1, 1, 1]   (no pause)
+// Pulls 2 bytes from TX FIFO (e.g. 0x93, 0x20 Anticollision CL1), appends HW odd parity.
+.const TPER 142
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    set pins, {TX=1}        // idle carrier ON (HIGH)
+    .set TPER = TPER
+    sync 24                 // 20 clks to first set.at (+4 slack)
+
+    // Lead-in idle (2 bit times HIGH)
+    repeat 8 {
+        set.at pins, {TX=1}
+    }
+
+    // SOF = Sequence Z (logic 0), prev_bit (R4) = 0
+    call emit_z
+    ldi R4, 0
+
+    // Send 2 bytes (each: 8 bits LSB-first + 1 HW odd parity bit)
+    ldi R5, 2
+byte_loop:
+    pull
+    mov R0, OSR
+    and R0, R0, 0xFF
+    par R6, R0              // HW even parity
+    xor R6, R6, 1           // -> ISO 14443A odd parity
+    ldi R3, 8
+bit_loop:
+    and R1, R0, 1
+    call emit_mm
+    shr R0, R0, 1
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz bit_loop
+    // Emit odd parity bit
+    mov R1, R6
+    call emit_mm
+    sub R5, R5, 1
+    cmp R5, 0
+    jmp.nz byte_loop
+
+    // EOF = Sequence for logic '0' + 3 idle bit times HIGH
+    ldi R1, 0
+    call emit_mm
+    repeat 12 {
+        set.at pins, {TX=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Emit Modified Miller bit R1 (0/1), updating prev_bit R4
+emit_mm:
+    cmp R1, 0
+    jmp.z mm_zero
+    call emit_x
+    ldi R4, 1
+    ret
+mm_zero:
+    cmp R4, 0
+    jmp.z mm_z
+    call emit_y
+    ldi R4, 0
+    ret
+mm_z:
+    call emit_z
+    ldi R4, 0
+    ret
+
+emit_z:
+    set.at pins, {TX=0}
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    ret
+
+emit_y:
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    ret
+
+emit_x:
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    set.at pins, {TX=0}
+    set.at pins, {TX=1}
+    ret

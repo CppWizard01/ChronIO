@@ -1,0 +1,42 @@
+// Bosch SSI32 over SPI Mode 0 (2 MHz SCK @ 60 MHz)
+// MOSI = uo[2], SCK = uo[3], CS_N = uo[4], MISO = ui[3]
+// Frame 1: 8-byte CTRL (4x 16-bit words); Frame 2: 4-byte ACK (2x 16-bit words)
+.pin MOSI = uo[2], SCK = uo[3], CS_N = uo[4], MISO = ui[3]
+
+.lane 0
+    .pincfg out=MOSI in=MISO set=MOSI,SCK,CS_N side=SCK,CS_N side_opt
+    .sercfg msb_first
+    set pins, {CS_N=1, SCK=0, MOSI=0} [8]
+
+    // CTRL frame (8 bytes = 4 words)
+    set pins, {CS_N=0, SCK=0, MOSI=0} [4]
+    ldi R3, 4
+ctrl_loop:
+    pull
+    repeat 16 {
+        out pins, 1 side(CS_N=0, SCK=0) [7]
+        nop         side(CS_N=0, SCK=1) [7]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz ctrl_loop
+    set pins, {CS_N=1, SCK=0, MOSI=0} [12]
+
+    // ACK frame (4 bytes = 2 words)
+    set pins, {CS_N=0, SCK=0, MOSI=0} [4]
+    ldi R3, 2
+ack_loop:
+    pull
+    repeat 16 {
+        out pins, 1 side(CS_N=0, SCK=0) [7]
+        nop         side(CS_N=0, SCK=1) [7]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz ack_loop
+    set pins, {CS_N=1, SCK=0, MOSI=0} [12]
+
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

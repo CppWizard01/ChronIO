@@ -1,0 +1,77 @@
+// ARINC 429 Avionics Data Bus (100.000 kbps Two-Line Bipolar Return-to-Zero)
+// Pins: HI = uo[2], LO = uo[3] (NULL = 0,0; forbidden state 1,1 never driven)
+// Half-bit tick: TPER = 300 clks (5.000 us exact @ 60 MHz -> 10.000 us/bit = 100 kbps)
+//   '1' = HI=1,LO=0 (5 us) -> NULL (5 us)
+//   '0' = HI=0,LO=1 (5 us) -> NULL (5 us)
+//   End gap = 4 bit times NULL (40 us)
+//
+// Pulls 2x 16-bit words:
+//   w0: label[7:0] | (sdi[1:0] << 8) | ((data & 0x3F) << 10)
+//   w1: ((data >> 6) & 0x1FFF) | (ssm[1:0] << 13)
+// Label is transmitted MSB-first (bits 1..8) using ChronIO's hardware `brev8`.
+// Odd parity (bit 32) is computed across bits 1..31 using hardware `par`.
+.const TPER 300
+.pin HI = uo[2], LO = uo[3]
+
+.lane 0
+    .pincfg set=HI,LO
+    set pins, {HI=0, LO=0}      // NULL state
+    .set TPER = TPER
+
+    pull
+    mov R3, OSR                 // w0 (bits 1..16)
+    pull
+    mov R4, OSR                 // w1 (bits 17..31 in [14:0])
+    ldi R0, 0x7FFF
+    and R4, R4, R0              // clear bit 15 (parity slot)
+
+    // Bit-reverse label byte (bits 7:0) via HW brev8 so label transmits MSB-first
+    and R0, R3, 0xFF
+    brev8 R0, R0
+    ldi R1, 0xFF00
+    and R3, R3, R1
+    or R3, R3, R0
+
+    // Compute ARINC 429 odd parity over all 31 bits using HW par
+    par R5, R3
+    par R6, R4
+    xor R5, R5, R6
+    xor R5, R5, 1               // odd parity bit
+    shl R5, R5, 15
+    or R4, R4, R5               // place parity in bit 32 (w1[15])
+
+    sync 24                     // 20 clks to first set.at (+4 slack)
+
+    // Transmit w0 (16 bits LSB-first)
+    mov R0, R3
+    call send_rz16
+
+    // Transmit w1 (15 bits + odd parity bit, LSB-first)
+    mov R0, R4
+    call send_rz16
+
+    // Mandatory 4-bit NULL inter-word gap (8 x 5 us = 40 us)
+    repeat 8 {
+        set.at pins, {HI=0, LO=0}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+send_rz16:
+    ldi X, 15
+rz_loop:
+    btst R0, 0
+    jmp.z rz_zero
+    set.at pins, {HI=1, LO=0}
+    set.at pins, {HI=0, LO=0}
+    jmp rz_next
+rz_zero:
+    set.at pins, {HI=0, LO=1}
+    set.at pins, {HI=0, LO=0}
+rz_next:
+    shr R0, R0, 1
+    jmp.x_dec rz_loop
+    ret

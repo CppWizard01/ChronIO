@@ -1,0 +1,96 @@
+// 1-Wire Link + Network Layer: Reset, Presence, Skip ROM (0xCC)
+// TPER = 120 clks (2.0 us/tick @ 60 MHz), idle HIGH on uo[2]
+.const TPER 120
+.pin OW = uo[2]
+
+.lane 0
+    .pincfg set=OW
+    set pins, {OW=1}        // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Idle HIGH (20 ticks = 40 us)
+    ldi R3, 20
+idle_pre:
+    set.at pins, {OW=1}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz idle_pre
+
+    // Reset pulse LOW: 250 ticks = 500 us (spec: 480..960 us)
+    ldi R3, 250
+rst_low:
+    set.at pins, {OW=0}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz rst_low
+
+    // Release HIGH (PDH): 16 ticks = 32 us (spec: 15..60 us)
+    repeat 16 {
+        set.at pins, {OW=1}
+    }
+
+    // Target Presence pulse LOW (PDL): 60 ticks = 120 us (spec: 60..240 us)
+    ldi R3, 60
+pres_low:
+    set.at pins, {OW=0}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz pres_low
+
+    // Recovery HIGH (RSTH remainder): 190 ticks = 380 us (total RSTH = 532 us >= 480 us)
+    ldi R3, 190
+rst_high:
+    set.at pins, {OW=1}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz rst_high
+
+    // Transmit 1 byte LSB-first pulled from TX FIFO (0xCC = Skip ROM)
+    pull
+    mov R0, OSR
+    ldi R2, 8
+bit_loop:
+    and R1, R0, 1
+    cmp R1, 0
+    jmp.z send_zero
+    // Bit '1': 3 ticks (6 us) LOW, 32 ticks (64 us) HIGH
+    repeat 3 {
+        set.at pins, {OW=0}
+    }
+    ldi R3, 32
+one_hi:
+    set.at pins, {OW=1}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz one_hi
+    jmp bit_next
+send_zero:
+    // Bit '0': 30 ticks (60 us) LOW, 5 ticks (10 us) HIGH
+    ldi R3, 30
+zero_lo:
+    set.at pins, {OW=0}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz zero_lo
+    repeat 5 {
+        set.at pins, {OW=1}
+    }
+bit_next:
+    shr R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+
+    // Trailing idle HIGH (50 ticks = 100 us)
+    ldi R3, 50
+idle_post:
+    set.at pins, {OW=1}
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz idle_post
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

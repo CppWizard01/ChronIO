@@ -1,0 +1,60 @@
+// TM1637 2-Wire Open-Drain LED Controller Bus (DIO=uio[0], CLK=uio[1])
+// Sends 3 transactions (6 bytes total, <= depth-8 FIFO):
+//   Tx1: [0x40] (data cmd) | Tx2: [0xC0, 0x3F, 0x06, 0x5B] (addr 0 + "012") | Tx3: [0x8F] (disp ON)
+.pin DIO = uio[0], CLK = uio[1]
+
+.lane 0
+    .pincfg out=DIO set=DIO,CLK side=CLK side_opt
+    .set PINDIRS = 0x0303   // uio[0..1] open-drain (drive 0=LOW, drive 1=Hi-Z)
+    set pins, {DIO=1, CLK=1} [12]
+
+    // Tx 1: 1 byte (0x40)
+    call start_cond
+    call send_byte
+    call stop_cond
+
+    // Tx 2: 4 bytes (0xC0, 0x3F, 0x06, 0x5B)
+    call start_cond
+    ldi R3, 4
+tx2_loop:
+    call send_byte
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz tx2_loop
+    call stop_cond
+
+    // Tx 3: 1 byte (0x8F)
+    call start_cond
+    call send_byte
+    call stop_cond
+
+    set pins, {DIO=1, CLK=1} [12]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+start_cond:
+    set pins, {DIO=1, CLK=1} [8]
+    set pins, {DIO=0, CLK=1} [8]
+    set pins, {DIO=0, CLK=0} [8]
+    ret
+
+stop_cond:
+    set pins, {DIO=0, CLK=0} [8]
+    set pins, {DIO=0, CLK=1} [8]
+    set pins, {DIO=1, CLK=1} [12]
+    ret
+
+// Pull 1 byte, shift 8 bits LSB-first (CLK=0 setup -> CLK=1 sample -> CLK=0), then 9th ACK clock
+send_byte:
+    pull
+    repeat 8 {
+        out pins, 1 side(CLK=0) [7]
+        nop         side(CLK=1) [7]
+    }
+    // 9th clock: release DIO=1 so target pulls ACK=0
+    set pins, {DIO=1, CLK=0} [7]
+    set pins, {DIO=1, CLK=1} [7]
+    set pins, {DIO=1, CLK=0} [7]
+    ret

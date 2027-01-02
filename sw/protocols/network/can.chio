@@ -1,0 +1,158 @@
+// ISO 11898-1 CAN 2.0A Standard Frame (1.000 Mbps NRZ, 5-same stuffing + CRC-15)
+// SERDIV = 60 clocks/bit @ 60 MHz = 1.000 Mbps
+//
+// Two-lane cooperating loopback (TX = uo[2], RX = ui[3]):
+//   Host TX FIFO (Lane 0):
+//     word 0: (std_id11 << 4) | dlc4     (e.g. ID=0x123, DLC=2 -> 0x1232)
+//     word 1: (data0 << 8) | data1       (e.g. 0xFC1F -> forces both 5-ones & 5-zeros stuffing)
+//   Lane 0 TX:
+//     Computes ISO 11898-1 CRC-15 (poly 0x4599, 15-bit MSB-first, init 0x0000) on-chip
+//     over the 35 frame bits (SOF..Data1), packs 4x 16-bit words (SOF..CRC15..EOF..IFS),
+//     and streams them out with zero gap using hardware 5-same bit stuffing. Right after
+//     CRC15[0] (during CRC_delim/ACK), clears stuff_len live so CRC_delim, ACK, ACK_delim,
+//     and all 7 recessive EOF bits emit unstuffed.
+//   Lane 1 RX:
+//     Stream-destuffs the 48-bit payload+CRC window (w0, w1, w2) with hardware
+//     stuff_len=5 stuff_same stream crc_auto into its RX FIFO.
+.const DIV 60
+.const CRC15_POLY 0x4599
+.pin TX = uo[2], RX = ui[3]
+
+.lane 0 // TX: compute ISO 11898-1 CRC-15, stream full CAN 2.0A frame with HW 5-same stuffing
+    .pincfg out=TX set=TX
+    set pins, {TX=1}        // idle recessive (HIGH)
+    .sercfg msb_first
+    .set SERDIV = DIV
+
+    pull                    // word 0: (std_id11 << 4) | dlc4
+    mov R1, OSR
+    pull                    // word 1: (data0 << 8) | data1
+    mov R2, OSR
+
+    // Pack w0 = [SOF(0), ID[10:0], RTR(0), IDE(0), r0(0), DLC[3]]
+    ldi R0, 0x7FF0
+    and R3, R1, R0
+    mov R0, R1
+    shr R0, R0, 3
+    and R0, R0, 1
+    or R3, R3, R0           // R3 = w0
+
+    // Pack w1 = [DLC[2:0], Data0[7:0], Data1[7:3]]
+    and R4, R1, 7
+    shl R4, R4, 13
+    mov R0, R2
+    shr R0, R0, 3
+    or R4, R4, R0           // R4 = w1
+
+    // Queue w0, w1 into own TX FIFO before reusing registers
+    mov ISR, R3
+    push.to(0)
+    mov ISR, R4
+    push.to(0)
+
+    // Compute 15-bit ISO 11898-1 CRC-15 (init=0, poly=0x4599) over 35 bits: w0(16), w1(16), R2[2:0](3)
+    ldi R5, 0               // CRC-15 accumulator
+    ldi R6, 15              // 16 bits of w0
+crc_w0:
+    mov R0, R3
+    shr R0, R0, 15
+    call crc15_step
+    shl R3, R3, 1
+    jmp.x_dec crc_w0
+
+    ldi R6, 15              // 16 bits of w1
+crc_w1:
+    mov R0, R4
+    shr R0, R0, 15
+    call crc15_step
+    shl R4, R4, 1
+    jmp.x_dec crc_w1
+
+    // Last 3 data bits: R2[2:0]
+    mov R0, R2
+    shr R0, R0, 2
+    call crc15_step
+    mov R0, R2
+    shr R0, R0, 1
+    call crc15_step
+    mov R0, R2
+    call crc15_step
+
+    // Pack w2 = [Data1[2:0], CRC15[14:2]] and queue
+    and R0, R2, 7
+    shl R0, R0, 13
+    mov R3, R5
+    shr R3, R3, 2
+    or R0, R0, R3
+    mov ISR, R0
+    push.to(0)
+
+    // Pack w3 = [CRC15[1:0], CRC_delim(1), ACK(0), ACK_delim(1), 7x EOF(1), 4x IFS(1)]
+    and R0, R5, 3
+    shl R0, R0, 14
+    ldi R3, 0x2FFF
+    or R0, R0, R3
+    mov ISR, R0
+    push.to(0)
+
+    // Configure HW 5-same-bit stuffing for SOF..CRC15
+    .lccfg stuff_len=5 stuff_same stream
+    stuff.rst
+    out null, 16            // mark OSR empty so autopull starts at w0
+
+    wait evt 1              // wait until RX lane is armed
+    sig 0                   // launch RX lane
+    out.ser.autopull pins, 16 // 0-gap continuous CAN 2.0A frame (w0..w3)
+
+wait_txe:
+    jmp.txe txe_done        // fires when w3 is autopulled at CRC15[1] (bit 48)
+    jmp wait_txe
+txe_done:
+    nop [29]                // 120 clks (2 bit times)
+    nop [14]                // +60 clks (total 180 clks -> inside ACK=0 after CRC_delim)
+    .lccfg stream           // disable bit stuffing live for unstuffed ACK_delim + 7x EOF + IFS
+    wait ser
+    nop [15]
+    set pins, {TX=1}        // return to idle recessive
+    halt
+
+// ISO 11898-1 CRC-15 step on bit R0[0] (poly 0x4599, accumulator in R5, clobbers R0/R7)
+crc15_step:
+    and R0, R0, 1
+    mov R7, R5
+    shr R7, R7, 14
+    xor R0, R0, R7
+    shl R5, R5, 1
+    cmp R0, 0
+    jmp.z c15_mask
+    ldi R7, CRC15_POLY
+    xor R5, R5, R7
+c15_mask:
+    ldi R0, 0x7FFF
+    and R5, R5, R0
+    ret
+
+.lane 1 // RX: stream-destuff 3x 16-bit words (w0, w1, w2 = 48 destuffed bits)
+    .pincfg in=RX
+    .sercfg msb_first
+    .set SERDIV = DIV
+    .lccfg stuff_len=5 stuff_same stream crc_auto
+    .set POLYL = CRC15_POLY
+    ldi R0, 0
+    mov POLYH, R0
+    mov CRCCHKL, R0
+    mov CRCCHKH, R0
+    stuff.rst
+    crc.rst
+    sig 1                   // tell TX we are ready
+    wait evt 0              // start aligned with TX
+    nop [6]                 // sample near mid-bit
+    in.ser.autopush pins, 16 // 0-gap continuous RX destuffer + auto CRC
+wait_rx3:
+    mov R0, STATUS
+    shr R0, R0, 12          // RX_LVL sits in STATUS[15:12]
+    cmp R0, 3
+    jmp.c wait_rx3          // wait until w0, w1, w2 are all pushed
+    cdr.rst                 // cleanly stop streaming mode
+    nop
+    halt

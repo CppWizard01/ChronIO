@@ -1,4 +1,4 @@
-"""Cycle-accurate Golden Instruction Set Simulator (ISS) for ChronIO v0.3."""
+"""Cycle-accurate instruction set simulator (ISS) for ChronIO."""
 
 from __future__ import annotations
 from collections import deque
@@ -38,14 +38,11 @@ IN_SRC_NAMES  = {v: k for k, v in IN_SRCS.items()}
 IN_OP_NAMES   = {v: k for k, v in IN_OPS.items()}
 LINK_NAMES    = {v: k for k, v in LINK_OPS.items()}
 
-
 def decode_cnt4(v: int) -> int:
     return (v & 0xF) or 16
 
-
 def get_bits(val: int, lsb: int, width: int) -> int:
     return (val >> lsb) & ((1 << width) - 1)
-
 
 def bit_reverse(val: int, width: int) -> int:
     out = 0
@@ -54,12 +51,10 @@ def bit_reverse(val: int, width: int) -> int:
         val >>= 1
     return out
 
-
 def time_delta_signed(tcmp: int, now: int) -> int:
     """Wrap-safe signed 16-bit difference (tcmp - now)."""
     d = (tcmp - now) & MASK16
     return d - 0x10000 if (d & 0x8000) else d
-
 
 def write_pin_field(orig: int, base: int, width: int, val: int) -> int:
     """Write `width` bits of `val` into 16-bit `orig` starting at `base` (mod 16)."""
@@ -72,7 +67,6 @@ def write_pin_field(orig: int, base: int, width: int, val: int) -> int:
             out &= ~(1 << bit_pos)
     return out & MASK16
 
-
 def read_pin_field(pins: int, base: int, width: int) -> int:
     out = 0
     for i in range(width):
@@ -80,12 +74,10 @@ def read_pin_field(pins: int, base: int, width: int) -> int:
             out |= 1 << i
     return out
 
-
 def crc32_step(crc: int, bit_in: int, poly: int) -> int:
     """One reflected bit step of the 32-bit programmable LFSR CRC."""
     fb = (crc ^ bit_in) & 1
     return ((crc >> 1) ^ (poly if fb else 0)) & MASK32
-
 
 def decode_instr(word: int) -> tuple[str, int, int, dict[str, int]]:
     instr = unpack_instr(word)
@@ -95,7 +87,6 @@ def decode_instr(word: int) -> tuple[str, int, int, dict[str, int]]:
         for name, _msb, lsb, width in OPCODE_FIELDS[op]:
             fields[name] = get_bits(instr["operand"], lsb, width)
     return op, instr["delay"], instr["sideset"], fields
-
 
 def alu_exec(fn: int, a: int, b: int, cin: int) -> tuple[int, int, int, int]:
     """Bit-exact reference matching hw/lib/alu.ml -> returns (y, z, cout, we)."""
@@ -141,7 +132,6 @@ def alu_exec(fn: int, a: int, b: int, cin: int) -> tuple[int, int, int, int]:
 
     y &= MASK16
     return y, int(y == 0), cout, we
-
 
 class Lane:
     def __init__(self, lane_id: int, sim: ChronIOISS) -> None:
@@ -216,7 +206,6 @@ class Lane:
         self.rx_lut = 0xAA
         self.stuff_stall = False
 
-    # --- Pin Config & Link Helpers ---
     def _out_base(self) -> int:     return self.pincfg0 & 0xF
     def _in_base(self) -> int:      return (self.pincfg0 >> 4) & 0xF
     def _set_base(self) -> int:     return (self.pincfg0 >> 8) & 0xF
@@ -249,7 +238,6 @@ class Lane:
     def _poly32(self) -> int:
         return ((self._link_val("POLYH") << 16) | self._link_val("POLYL")) & MASK32
 
-    # --- SFR Dispatch ---
     def read_sfr(self, idx: int) -> int:
         if 0 <= idx < 8:
             return self.regs[idx]
@@ -315,7 +303,6 @@ class Lane:
             case "PINCFG0": self.pincfg0 = val
             case "PINCFG1": self.pincfg1 = val
 
-    # --- Shifter & Timed I/O Helpers ---
     def _pop_osr_bits(self, n: int) -> int:
         mask = (1 << n) - 1
         if self._msb_first():
@@ -441,7 +428,6 @@ class Lane:
         self.at_blocking = block
         return block
 
-    # --- Line-codec Engine (Lanes 0..NUM_LINK_LANES-1) ---
     def _start_ser(self, p: dict) -> None:
         self.ser_busy = True
         self.tx_was_stuffed = False
@@ -552,7 +538,6 @@ class Lane:
         else:
             cfg["div_cnt"] = max(1, self._link_val("SERDIV"))
 
-    # --- Watcher Helpers ---
     def _wait_cond_met(self, mode: str, pol: int, src_a: int, src_b: int) -> bool:
         pins = self.sim.read_pins()
         prev = self.sim.prev_pins
@@ -654,7 +639,6 @@ class Lane:
                 self.wait_cfg = None
                 self.wait_just_woke = True
 
-    # --- Condition & Opcode Execution ---
     def _eval_cond(self, cond: str, pin_sel: int) -> bool:
         match cond:
             case "ALWAYS":  return True
@@ -1001,7 +985,6 @@ class Lane:
         if not stalled:
             self._finish_instr(delay, sideset, target_pc)
 
-
 class ChronIOISS:
     def __init__(self) -> None:
         self.imem: list[int] = [0] * 1024
@@ -1015,7 +998,6 @@ class ChronIOISS:
         self.uio_in = 0
         self.prev_pins = 0
 
-    # --- Program & Lane Control ---
     def load(self, words: list[int]) -> None:
         self.imem = [0] * 1024
         for i, w in enumerate(words[:1024]):
@@ -1038,7 +1020,6 @@ class ChronIOISS:
     def halt_lane(self, lane_id: int) -> None:
         self.lanes[lane_id].halted = True
 
-    # --- Host FIFO & Pin API ---
     def push_tx(self, lane_id: int, word: int) -> bool:
         lane = self.lanes[lane_id]
         if len(lane.tx_fifo) >= lane.fifo_depth:
@@ -1070,7 +1051,6 @@ class ChronIOISS:
             uio_oe |= eff_oe
         return uo_out & 0xFF, uio_out & 0xFF, uio_oe & 0xFF
 
-    # --- Per-Clock Loop ---
     def step_cycle(self, trace: bool = False) -> None:
         for lane in self.lanes:
             lane.tick_background()

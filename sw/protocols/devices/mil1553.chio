@@ -1,0 +1,77 @@
+// MIL-STD-1553B Avionics Bus Transmitter (1.000 Mbps Manchester II + Asymmetric 3-bit Sync)
+// Differential pins: TX_P = uo[2], TX_N = uo[3] (quiescent idle = 0,0)
+// Half-bit tick: TPER = 30 clks (0.500 us exact @ 60 MHz)
+//   Command Sync: 3 half-bits (+1,-1) = 1.5 us HIGH, 3 half-bits (-1,+1) = 1.5 us LOW
+//   Data Sync:    3 half-bits (-1,+1) = 1.5 us LOW,  3 half-bits (+1,-1) = 1.5 us HIGH
+//   Manchester II: '1' = HIGH->LOW, '0' = LOW->HIGH (MSB-first, 16 data + 1 HW odd parity)
+// Pulls 2x 16-bit words: [cmd_word, data_word] (e.g. 0x2861, 0xA53C).
+.const TPER 30
+.pin TX_P = uo[2], TX_N = uo[3]
+
+.lane 0
+    .pincfg set=TX_P,TX_N
+    set pins, {TX_P=0, TX_N=0}  // quiescent bus idle
+    .set TPER = TPER
+    pull
+    mov R3, OSR                 // command word
+    pull
+    mov R4, OSR                 // data word
+
+    sync 24                     // 20 clks to first set.at (+4 slack)
+
+    // --- Word 0: Command Sync (1.5 us +, 1.5 us -) ---
+    repeat 3 {
+        set.at pins, {TX_P=1, TX_N=0}
+    }
+    repeat 3 {
+        set.at pins, {TX_P=0, TX_N=1}
+    }
+    mov R0, R3
+    call send_1553_word
+
+    // --- Word 1: Data Sync (1.5 us -, 1.5 us +) ---
+    repeat 3 {
+        set.at pins, {TX_P=0, TX_N=1}
+    }
+    repeat 3 {
+        set.at pins, {TX_P=1, TX_N=0}
+    }
+    mov R0, R4
+    call send_1553_word
+
+    // Return to quiescent differential idle (0,0)
+    set.at pins, {TX_P=0, TX_N=0}
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Transmit 16 bits MSB-first + 1 odd parity bit (total 17 Manchester II bits)
+send_1553_word:
+    par R5, R0                  // HW even parity
+    xor R5, R5, 1               // -> MIL-STD-1553 odd parity
+    ldi X, 15                   // 16 data bits
+sw_bit:
+    btst R0, 15
+    jmp.z sw_zero
+    set.at pins, {TX_P=1, TX_N=0}
+    set.at pins, {TX_P=0, TX_N=1}
+    jmp sw_next
+sw_zero:
+    set.at pins, {TX_P=0, TX_N=1}
+    set.at pins, {TX_P=1, TX_N=0}
+sw_next:
+    shl R0, R0, 1
+    jmp.x_dec sw_bit
+
+    // Odd parity bit (R5)
+    btst R5, 0
+    jmp.z sw_pzero
+    set.at pins, {TX_P=1, TX_N=0}
+    set.at pins, {TX_P=0, TX_N=1}
+    ret
+sw_pzero:
+    set.at pins, {TX_P=0, TX_N=1}
+    set.at pins, {TX_P=1, TX_N=0}
+    ret

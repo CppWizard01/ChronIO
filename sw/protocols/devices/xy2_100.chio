@@ -1,0 +1,67 @@
+// XY2-100 Laser Galvo Dual-Channel Synchronized Protocol
+// uo[2]=PX (X), uo[3]=CLK, uo[4]=SYNC, uo[5]=PY (Y) (simultaneous 4-bit parallel update -> 0 skew!)
+// Pulls X_pos (16b) and Y_pos (16b); computes even parity for both in HW via `par` ALU op
+// Frame: 20 bits MSB-first = {ctrl=001, data[15:0], even_par}; SYNC=1 on bits 0..18, SYNC=0 on bit 19
+.pin PX = uo[2], CLK = uo[3], SYNC = uo[4], PY = uo[5]
+
+.lane 0
+    .pincfg out=PX,CLK,SYNC,PY set=PX,CLK,SYNC,PY
+    set pins, {PX=0, CLK=0, SYNC=0, PY=0} [8]
+
+    pull
+    mov R4, OSR             // X data
+    par R6, R4              // X data parity (ctrl 001 adds 1 -> invert for even parity over 001+data)
+    xor R6, R6, 1
+    and R6, R6, 1
+
+    pull
+    mov R5, OSR             // Y data
+    par R7, R5
+    xor R7, R7, 1
+    and R7, R7, 1
+
+    // Control bits 0, 0, 1 (SYNC=1)
+    set pins, {PX=0, CLK=0, SYNC=1, PY=0} [6]
+    set pins, {PX=0, CLK=1, SYNC=1, PY=0} [6]
+    set pins, {PX=0, CLK=0, SYNC=1, PY=0} [6]
+    set pins, {PX=0, CLK=1, SYNC=1, PY=0} [6]
+    set pins, {PX=1, CLK=0, SYNC=1, PY=1} [6]
+    set pins, {PX=1, CLK=1, SYNC=1, PY=1} [6]
+
+    // 16 data bits MSB-first on X and Y simultaneously (SYNC=1)
+    ldi R2, 16
+data_loop:
+    mov R0, R4
+    shr R0, R0, 15
+    and R0, R0, 1           // bit 0 = X
+    mov R1, R5
+    shr R1, R1, 15
+    and R1, R1, 1
+    shl R1, R1, 3           // bit 3 = Y
+    or R0, R0, R1
+    or R0, R0, 0x04         // bit 2 = SYNC=1, bit 1 = CLK=0
+    mov OSR, R0
+    out pins, 4 [6]         // CLK=0 setup
+    or R0, R0, 0x02         // CLK=1
+    mov OSR, R0
+    out pins, 4 [6]         // CLK=1 hold
+    shl R4, R4, 1
+    shl R5, R5, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz data_loop
+
+    // Bit 19: even parity bit on X and Y with SYNC=0
+    shl R7, R7, 3
+    or R6, R6, R7           // CLK=0, SYNC=0
+    mov OSR, R6
+    out pins, 4 [6]
+    or R6, R6, 0x02         // CLK=1, SYNC=0
+    mov OSR, R6
+    out pins, 4 [6]
+
+    set pins, {PX=0, CLK=0, SYNC=0, PY=0} [8]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

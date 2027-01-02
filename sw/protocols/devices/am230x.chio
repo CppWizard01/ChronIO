@@ -1,0 +1,90 @@
+// Aosong AM2302 / DHT22 Single-Wire Protocol on uo[2] (idle HIGH)
+// TPER = 600 clks = 10.0 us/tick @ 60 MHz
+// Pulls 3 words: RH_16 (0x020B = 52.3%), T_16 (0x00F5 = 24.5 C), CHK_hi (0x0200 = sum & 0xFF)
+.const TPER 600
+.pin SDA = uo[2]
+
+.lane 0
+    .pincfg set=SDA
+    set pins, {SDA=1}       // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Idle HIGH (5 ticks = 50 us)
+    repeat 5 {
+        set.at pins, {SDA=1}
+    }
+
+    // Host Start LOW: 100 ticks = 1.0 ms (spec: 750..25000 us)
+    ldi R1, 100
+start_low:
+    set.at pins, {SDA=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz start_low
+
+    // Host Release HIGH: 3 ticks = 30 us (spec: 10..10000 us)
+    repeat 3 {
+        set.at pins, {SDA=1}
+    }
+
+    // Sensor Response LOW: 7 ticks = 70 us (spec: 50..90 us)
+    repeat 7 {
+        set.at pins, {SDA=0}
+    }
+
+    // Sensor Response HIGH: 7 ticks = 70 us (spec: 50..90 us)
+    repeat 7 {
+        set.at pins, {SDA=1}
+    }
+
+    // 40 data bits MSB-first (16 RH + 16 T + 8 Checksum)
+    ldi R4, 3               // 3 words (16, 16, 8 bits)
+word_loop:
+    pull
+    mov R0, OSR
+    ldi R3, 16              // 16 bits for words 0 & 1
+    cmp R4, 1
+    jmp.nz bit_loop
+    ldi R3, 8               // final word only shifts 8 bits (checksum)
+bit_loop:
+    // Bit LOW: 5 ticks = 50 us (spec: 45..90 us)
+    repeat 5 {
+        set.at pins, {SDA=0}
+    }
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z bit_zero
+    // Bit '1' HIGH: 7 ticks = 70 us (spec: 65..80 us)
+    repeat 7 {
+        set.at pins, {SDA=1}
+    }
+    jmp bit_next
+bit_zero:
+    // Bit '0' HIGH: 3 ticks = 30 us (spec: 20..35 us)
+    repeat 3 {
+        set.at pins, {SDA=1}
+    }
+bit_next:
+    shl R0, R0, 1
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz bit_loop
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz word_loop
+
+    // Final release: 50 us LOW then HIGH
+    repeat 5 {
+        set.at pins, {SDA=0}
+    }
+    repeat 5 {
+        set.at pins, {SDA=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

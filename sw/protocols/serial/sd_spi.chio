@@ -1,0 +1,54 @@
+// SD Card SPI Mode 0 Controller (MOSI=uo[2], SCK=uo[3], CS_N=uo[4], MISO=ui[3])
+// Pulls 6 words (<= depth-8 FIFO): CMD0 (3 words) + CMD8 (3 words); clocks dummy 0xFF bytes in FW
+.pin MOSI = uo[2], SCK = uo[3], CS_N = uo[4], MISO = ui[3]
+
+.lane 0
+    .pincfg out=MOSI in=MISO set=MOSI,SCK,CS_N side=SCK,CS_N side_opt
+    .sercfg msb_first
+    set pins, {CS_N=1, SCK=0, MOSI=1} [8]
+
+    // CMD0: 6 command bytes (3 words) + 2 dummy 0xFF bytes for R1 response
+    set pins, {CS_N=0, SCK=0, MOSI=1} [4]
+    ldi R3, 3
+cmd0_loop:
+    pull
+    repeat 16 {
+        out pins, 1 side(CS_N=0, SCK=0) [7]
+        nop         side(CS_N=0, SCK=1) [7]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz cmd0_loop
+    repeat 16 {
+        set pins, {CS_N=0, SCK=0, MOSI=1} [7]
+        set pins, {CS_N=0, SCK=1, MOSI=1} [7]
+    }
+    set pins, {CS_N=1, SCK=0, MOSI=1} [12]
+
+    // CMD8: 6 command bytes (3 words) + 6 dummy 0xFF bytes for R7 response
+    set pins, {CS_N=0, SCK=0, MOSI=1} [4]
+    ldi R3, 3
+cmd8_loop:
+    pull
+    repeat 16 {
+        out pins, 1 side(CS_N=0, SCK=0) [7]
+        nop         side(CS_N=0, SCK=1) [7]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz cmd8_loop
+    ldi R3, 3
+dum8_loop:
+    repeat 16 {
+        set pins, {CS_N=0, SCK=0, MOSI=1} [7]
+        set pins, {CS_N=0, SCK=1, MOSI=1} [7]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz dum8_loop
+    set pins, {CS_N=1, SCK=0, MOSI=1} [12]
+
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

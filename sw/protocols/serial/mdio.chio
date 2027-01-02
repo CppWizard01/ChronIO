@@ -1,0 +1,33 @@
+// IEEE 802.3 Clause 22 MDIO Management Frame (Write)
+// MDIO = uo[2] (idle HIGH), MDC = uo[3] (idle LOW, 2.5 MHz @ 60 MHz)
+// Pulls 4x 16-bit words MSB-first: PRE_HI, PRE_LO, HDR (ST+OP+PHY+REG+TA), DATA
+.pin MDIO = uo[2], MDC = uo[3]
+
+.lane 0
+    .pincfg out=MDIO set=MDIO,MDC side=MDC side_opt
+    .sercfg msb_first
+    set pins, {MDC=0, MDIO=1} [4]
+
+    // 4 words x 16 bits = 64 MDC rising edges (32-bit preamble + 32-bit Clause 22 frame)
+    ldi R3, 4
+word_loop:
+    pull
+    repeat 16 {
+        out pins, 1 side(MDC=0) [11]
+        nop         side(MDC=1) [11]
+    }
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz word_loop
+
+    // Return idle with 2 extra clocks HIGH
+    set pins, {MDC=0, MDIO=1} [11]
+    set pins, {MDC=1, MDIO=1} [11]
+    set pins, {MDC=0, MDIO=1} [11]
+    set pins, {MDC=1, MDIO=1} [11]
+    set pins, {MDC=0, MDIO=1} [11]
+
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

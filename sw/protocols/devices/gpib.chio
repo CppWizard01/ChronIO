@@ -1,0 +1,92 @@
+// IEEE-488 GPIB Parallel Bus (active-LOW DIO[1..8] + DAV/ATN/EOI handshake)
+// DIO[1..8] = uio[0..7] (driven active-LOW via hardware `out.inv pins, 8`)
+// DAV = uo[2], ATN = uo[3], EOI = uo[4] (all active-LOW)
+// TPER = 36 clks (600 ns per phase @ 60 MHz)
+//
+// Pre-pulls 4 packed 16-bit words (8 bytes) before `sync 24` so static timing
+// reports unconditional PASS (zero FIFO stalls inside timed handshake):
+//   w0 = (cmd0 << 8) | cmd1   (e.g. UNL=0x3F, UNT=0x5F, ATN=0)
+//   w1 = (cmd2 << 8) | cmd3   (e.g. Talk5=0x45, Listen3=0x23, ATN=0)
+//   w2 = (dat0 << 8) | dat1   (e.g. 'O'=0x4F, 'K'=0x4B, ATN=1, EOI=1)
+//   w3 = (dat2 << 8) | cmd4   (e.g. '!'=0x21 with ATN=1, EOI=0; UNL=0x3F with ATN=0)
+.const TPER 36
+.pin DAV = uo[2], ATN = uo[3], EOI = uo[4]
+
+.lane 0
+    .pincfg out=uio[0],uio[1],uio[2],uio[3],uio[4],uio[5],uio[6],uio[7] set=DAV,ATN,EOI
+    .set PINDIRS = 0x00FF   // uio[7:0] push-pull outputs
+    .set TPER = TPER
+
+    // Idle bus: all active-LOW lines HIGH (deasserted)
+    ldi R0, 0
+    mov OSR, R0
+    out.inv pins, 8         // DIO[1..8] = 0xFF
+    set pins, {DAV=1, ATN=1, EOI=1} [4]
+
+    // Pre-pull 4 words before timed section
+    pull
+    mov R2, OSR             // [UNL, UNT]
+    pull
+    mov R3, OSR             // [Talk 5, Listen 3]
+    pull
+    mov R4, OSR             // ['O', 'K']
+    pull
+    mov R5, OSR             // ['!', UNL]
+
+    sync 24
+
+    // --- 4 Command / Address bytes (ATN=0, EOI=1) ---
+    mov R1, R2
+    shr R1, R1, 8
+    call send_cmd
+    mov R1, R2
+    call send_cmd
+    mov R1, R3
+    shr R1, R1, 8
+    call send_cmd
+    mov R1, R3
+    call send_cmd
+
+    // --- 2 Data bytes (ATN=1, EOI=1) ---
+    mov R1, R4
+    shr R1, R1, 8
+    call send_data
+    mov R1, R4
+    call send_data
+
+    // --- Final Data byte with EOI=0 asserted (ATN=1, EOI=0) ---
+    mov R1, R5
+    shr R1, R1, 8
+    set.at pins, {DAV=1, ATN=1, EOI=0}
+    mov OSR, R1
+    out.inv pins, 8
+    set.at pins, {DAV=0, ATN=1, EOI=0}
+    set.at pins, {DAV=1, ATN=1, EOI=0}
+    set.at pins, {DAV=1, ATN=1, EOI=1}  // release EOI -> flushes talker text
+
+    // --- Trailing Unlisten command (ATN=0, EOI=1) ---
+    mov R1, R5
+    call send_cmd
+
+    set.at pins, {DAV=1, ATN=1, EOI=1}
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+send_cmd:
+    set.at pins, {DAV=1, ATN=0, EOI=1}
+    mov OSR, R1
+    out.inv pins, 8
+    set.at pins, {DAV=0, ATN=0, EOI=1}
+    set.at pins, {DAV=1, ATN=0, EOI=1}
+    ret
+
+send_data:
+    set.at pins, {DAV=1, ATN=1, EOI=1}
+    mov OSR, R1
+    out.inv pins, 8
+    set.at pins, {DAV=0, ATN=1, EOI=1}
+    set.at pins, {DAV=1, ATN=1, EOI=1}
+    ret

@@ -1,0 +1,56 @@
+// DShot300 Drone ESC Protocol on uo[2] (300 kbps = 3.333 us/bit = 200 clks @ 60 MHz)
+// TPER = 25 clks (416.7 ns/tick, 8 ticks/bit): '0' = 3H/5L (37.5%), '1' = 6H/2L (75.0%)
+// Pulls 1x 16-bit frame (11b throttle + 1b telemetry + 4b CRC) and emits 2 frames
+.const TPER 25
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    set pins, {TX=0}
+    .set TPER = TPER
+    pull
+    mov R4, OSR
+    sync 16
+
+    repeat 8 {
+        set.at pins, {TX=0}
+    }
+
+    ldi R3, 2               // 2 frames
+frame_loop:
+    mov R0, R4
+    ldi R2, 16
+bit_loop:
+    btst R0, 15
+    jmp.z send_zero
+    // Bit '1': 6 ticks HIGH (2.50 us), 2 ticks LOW (0.833 us)
+    repeat 6 {
+        set.at pins, {TX=1}
+    }
+    set.at pins, {TX=0}
+    set.at pins, {TX=0}
+    jmp bit_next
+send_zero:
+    // Bit '0': 3 ticks HIGH (1.25 us), 5 ticks LOW (2.083 us)
+    repeat 3 {
+        set.at pins, {TX=1}
+    }
+    repeat 5 {
+        set.at pins, {TX=0}
+    }
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    jmp.nz bit_loop
+    // Inter-frame gap (16 ticks LOW)
+    repeat 16 {
+        set.at pins, {TX=0}
+    }
+    sub R3, R3, 1
+    jmp.nz frame_loop
+
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

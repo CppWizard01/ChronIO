@@ -1,0 +1,84 @@
+// NMRA S-9.1/S-9.2 DCC Model Railway Protocol on uo[2]
+// TPER = 120 clks (2.0 us/tick @ 60 MHz): '1' = 58 us H / 58 us L (29t), '0' = 100 us H / 100 us L (50t)
+// Emits 14-bit '1' preamble + 3 pulled bytes MSB-first with '0' start bits + '1' packet-end bit
+.const TPER 120
+.pin DCC = uo[2]
+
+.lane 0
+    .pincfg set=DCC
+    set pins, {DCC=0}
+    .set TPER = TPER
+    sync 16
+
+    // 14-bit preamble of '1's
+    ldi R2, 14
+pre_loop:
+    call emit_one
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz pre_loop
+
+    // 3 bytes: Address, Command, XOR Checksum
+    ldi R3, 3
+byte_loop:
+    pull
+    mov R0, OSR
+    call emit_zero          // byte start bit '0'
+    ldi R2, 8
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 7
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z b_zero
+    call emit_one
+    jmp b_next
+b_zero:
+    call emit_zero
+b_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Packet end bit '1' + trailing '1'
+    call emit_one
+    call emit_one
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+emit_one:
+    ldi R4, 29
+eo_hi:
+    set.at pins, {DCC=1}
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz eo_hi
+    ldi R4, 29
+eo_lo:
+    set.at pins, {DCC=0}
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz eo_lo
+    ret
+
+emit_zero:
+    ldi R4, 50
+ez_hi:
+    set.at pins, {DCC=1}
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz ez_hi
+    ldi R4, 50
+ez_lo:
+    set.at pins, {DCC=0}
+    sub R4, R4, 1
+    cmp R4, 0
+    jmp.nz ez_lo
+    ret

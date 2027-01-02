@@ -1,0 +1,59 @@
+// Sony SIRC 12-Bit IR Remote Transmitter (active-low demodulated IR on uo[2], idle HIGH)
+// TPER = 18,000 clks = 300 us/tick @ 60 MHz (0.6 ms = 2t, 1.2 ms = 4t, 2.4 ms = 8t)
+// Pulls 1 word: (addr5 << 7) | cmd7, sent LSB-first
+.const TPER 18000
+.pin IR = uo[2]
+
+.lane 0
+    .pincfg set=IR
+    set pins, {IR=1}
+    .set TPER = TPER
+    pull
+    mov R0, OSR
+    sync 16
+
+    // Idle HIGH (4 ticks = 1.2 ms)
+    repeat 4 {
+        set.at pins, {IR=1}
+    }
+
+    // Start pulse: 2.4 ms LOW (8t) + 0.6 ms HIGH (2t)
+    repeat 8 {
+        set.at pins, {IR=0}
+    }
+    repeat 2 {
+        set.at pins, {IR=1}
+    }
+
+    // 12 bits LSB-first: '1' = 4t LOW + 2t HIGH, '0' = 2t LOW + 2t HIGH
+    ldi R2, 12
+bit_loop:
+    and R1, R0, 1
+    cmp R1, 0
+    jmp.z bit_zero
+    repeat 4 {
+        set.at pins, {IR=0}
+    }
+    jmp bit_space
+bit_zero:
+    repeat 2 {
+        set.at pins, {IR=0}
+    }
+bit_space:
+    repeat 2 {
+        set.at pins, {IR=1}
+    }
+    shr R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+
+    // Trailing idle HIGH (8 ticks = 2.4 ms)
+    repeat 8 {
+        set.at pins, {IR=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

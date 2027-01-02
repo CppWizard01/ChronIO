@@ -1,0 +1,44 @@
+// HD44780 8-Bit Character LCD Parallel Interface
+// D[7:0] = uio[0..7], RS = uo[2], E = uo[3]
+// TPER = 36 clks (600 ns @ 60 MHz, safely >= 450 ns HD44780 E pulse width)
+// Pulls 5 bytes: 3 commands (RS=0: 0x38, 0x0C, 0x01) + 2 chars (RS=1: 'O', 'K')
+.const TPER 36
+.pin RS = uo[2], E = uo[3]
+
+.lane 0
+    .pincfg out=uio[0],uio[1],uio[2],uio[3],uio[4],uio[5],uio[6],uio[7] set=RS,E
+    .set PINDIRS = 0x00FF   // uio[7:0] push-pull outputs
+    .set TPER = TPER
+    set pins, {RS=0, E=0} [4]
+    sync 16
+
+    // 3 command bytes (RS=0)
+    ldi R3, 3
+cmd_loop:
+    pull
+    set.at pins, {RS=0, E=0}
+    out pins, 8
+    set.at pins, {RS=0, E=1}    // 600 ns HIGH
+    set.at pins, {RS=0, E=0}    // falling edge latches data
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz cmd_loop
+
+    // 2 data bytes (RS=1: "OK")
+    ldi R3, 2
+data_loop:
+    pull
+    set.at pins, {RS=1, E=0}
+    out pins, 8
+    set.at pins, {RS=1, E=1}    // 600 ns HIGH
+    set.at pins, {RS=1, E=0}    // falling edge latches data
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz data_loop
+
+    set.at pins, {RS=0, E=0}
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

@@ -1,0 +1,137 @@
+// MIPI I3C SDR — Mid-Frame Open-Drain <-> Push-Pull & Speed Switch
+// Pins: SDA = uio[0], SCL = uio[1]
+// Phase 1 (Open-Drain, 250 kHz SCL, TPER = 120):
+//   START -> 0x7E/W (0xFC) -> Target ACK -> Repeated START -> DynAddr 0x12/W (0x24) -> Target ACK
+// Phase 2 (Push-Pull SDR, 937.5 kHz SCL, TPER = 32 — 3.75x speedup!):
+//   Switches PINDIRS 0x0303 -> 0x0003 (both SDA & SCL push-pull) and TPER 120 -> 32.
+//   Emits 2 data bytes (pulled from TX FIFO) MSB-first + HW odd-parity T-bit per byte.
+// Phase 3:
+//   STOP, restore open-drain idle (PINDIRS = 0x0303, SDA=1, SCL=1).
+//   Pushes [ack_flags, 0xCAFE] (ack_flags = (ack2 << 1) | ack1, expected 0).
+.const TPER_OD 120
+.const TPER_PP 32
+.pin SDA = uio[0], SCL = uio[1]
+
+.lane 0
+    .pincfg set=SDA,SCL
+    .set PINDIRS = 0x0303       // open-drain SDA & SCL
+    set pins, {SCL=1, SDA=1}
+    ldi R2, TPER_OD
+    ldi R3, TPER_PP
+    mov TPER, R2
+
+    pull
+    mov R4, OSR                 // data byte 0 (e.g. 0xA5)
+    pull
+    mov R5, OSR                 // data byte 1 (e.g. 0x3C)
+    ldi R7, 0                   // ACK accumulator
+
+    sync 24                     // open-drain idle HIGH
+    set.at pins, {SCL=1, SDA=1}
+    // --- START condition ---
+    set.at pins, {SCL=1, SDA=0}
+    set.at pins, {SCL=0, SDA=0}
+
+    // --- Broadcast Address 0x7E/W (0xFC) in Open-Drain ---
+    ldi R0, 0xFC
+    call send_od_byte
+    // ACK 1 (release SDA=1, clock SCL high, sample SDA)
+    set.at pins, {SCL=0, SDA=1}
+    set.at pins, {SCL=1, SDA=1}
+    mov R1, PINS
+    shr R1, R1, 8
+    and R1, R1, 1
+    or R7, R7, R1               // ack1 in bit 0
+    set.at pins, {SCL=0, SDA=1}
+
+    // --- Repeated START ---
+    set.at pins, {SCL=1, SDA=1}
+    set.at pins, {SCL=1, SDA=0}
+    set.at pins, {SCL=0, SDA=0}
+
+    // --- Dynamic Target Address 0x12/W (0x24) in Open-Drain ---
+    ldi R0, 0x24
+    call send_od_byte
+    // ACK 2
+    set.at pins, {SCL=0, SDA=1}
+    set.at pins, {SCL=1, SDA=1}
+    mov R1, PINS
+    shr R1, R1, 8
+    and R1, R1, 1
+    shl R1, R1, 1
+    or R7, R7, R1               // ack2 in bit 1
+    set.at pins, {SCL=0, SDA=0}
+
+    // === Switch to Push-Pull High-Speed SDR (PINDIRS=0x0003, TPER=32) ===
+    .set PINDIRS = 0x0003       // both SDA & SCL push-pull!
+    mov TPER, R3                // 3.75x faster SCL (937.5 kHz)
+
+    // --- SDR Byte 0 + odd-parity T-bit ---
+    mov R0, R4
+    call send_pp_byte_tbit
+
+    // --- SDR Byte 1 + odd-parity T-bit ---
+    mov R0, R5
+    call send_pp_byte_tbit
+
+    // --- STOP condition (SDA rises while SCL=1) ---
+    set.at pins, {SCL=0, SDA=0}
+    set.at pins, {SCL=1, SDA=0}
+    set.at pins, {SCL=1, SDA=1}
+    wait time
+
+    // Restore open-drain idle
+    .set PINDIRS = 0x0303
+    mov TPER, R2
+    mov ISR, R7
+    push
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
+
+// Send 8 bits MSB-first in open-drain mode (R0[7:0])
+send_od_byte:
+    ldi X, 7
+od_loop:
+    btst R0, 7
+    jmp.z od_zero
+    set.at pins, {SCL=0, SDA=1}
+    set.at pins, {SCL=1, SDA=1}
+    jmp od_next
+od_zero:
+    set.at pins, {SCL=0, SDA=0}
+    set.at pins, {SCL=1, SDA=0}
+od_next:
+    shl R0, R0, 1
+    jmp.x_dec od_loop
+    ret
+
+// Send 8 bits MSB-first + odd-parity T-bit in push-pull SDR mode (<=20 clks/path!)
+send_pp_byte_tbit:
+    and R0, R0, 0xFF
+    par R1, R0                  // HW even parity
+    xor R1, R1, 1               // I3C odd-parity T-bit (stored in R1!)
+    ldi X, 7
+pp_loop:
+    btst R0, 7
+    jmp.z pp_zero
+    set.at pins, {SCL=0, SDA=1}
+    set.at pins, {SCL=1, SDA=1}
+    jmp pp_next
+pp_zero:
+    set.at pins, {SCL=0, SDA=0}
+    set.at pins, {SCL=1, SDA=0}
+pp_next:
+    shl R0, R0, 1
+    jmp.x_dec pp_loop
+    // T-bit (odd parity)
+    btst R1, 0
+    jmp.z pp_tz
+    set.at pins, {SCL=0, SDA=1}
+    set.at pins, {SCL=1, SDA=1}
+    ret
+pp_tz:
+    set.at pins, {SCL=0, SDA=0}
+    set.at pins, {SCL=1, SDA=0}
+    ret

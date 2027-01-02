@@ -1,0 +1,79 @@
+// HDMI-CEC 1-Wire Consumer Electronics Control on uo[2] (idle HIGH)
+// TPER = 6,000 clks = 100.0 us/tick @ 60 MHz
+// Pulls 2x 10-bit symbols (8 data + EOM + ACK) left-aligned in [15:6] (MSB-first)
+.const TPER 6000
+.pin CEC = uo[2]
+
+.lane 0
+    .pincfg set=CEC
+    set pins, {CEC=1}       // idle HIGH
+    .set TPER = TPER
+    sync 16
+
+    // Idle HIGH (5 ticks = 500 us)
+    repeat 5 {
+        set.at pins, {CEC=1}
+    }
+
+    // Start bit: 3.7 ms LOW (37 ticks), 0.8 ms HIGH (8 ticks)
+    ldi R1, 37
+sb_lo:
+    set.at pins, {CEC=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz sb_lo
+    repeat 8 {
+        set.at pins, {CEC=1}
+    }
+
+    // 2 bytes x 10 bits MSB-first (D7..D0, EOM, ACK)
+    ldi R3, 2
+byte_loop:
+    pull
+    mov R0, OSR
+    ldi R2, 10
+bit_loop:
+    mov R1, R0
+    shr R1, R1, 15
+    and R1, R1, 1
+    cmp R1, 0
+    jmp.z send_zero
+    // Bit '1': 0.6 ms LOW (6 ticks), 1.8 ms HIGH (18 ticks)
+    repeat 6 {
+        set.at pins, {CEC=0}
+    }
+    repeat 16 {
+        set.at pins, {CEC=1}
+    }
+    set.at pins, {CEC=1}
+    set.at pins, {CEC=1}
+    jmp bit_next
+send_zero:
+    // Bit '0': 1.5 ms LOW (15 ticks), 0.9 ms HIGH (9 ticks)
+    repeat 15 {
+        set.at pins, {CEC=0}
+    }
+    repeat 9 {
+        set.at pins, {CEC=1}
+    }
+bit_next:
+    shl R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Trailing idle HIGH (30 ticks = 3.0 ms)
+    ldi R1, 30
+idle_post:
+    set.at pins, {CEC=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz idle_post
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

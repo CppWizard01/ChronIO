@@ -1,4 +1,4 @@
-"""Compact Python DSL and two-pass assembler for ChronIO v0.3."""
+"""Python DSL and two-pass assembler for ChronIO."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,12 +19,10 @@ except ImportError:  # allow running directly inside sw/
 
 IMEM_DEPTH = 1 << PC_WIDTH  # 1024 instructions max
 
-
 def reg(name: str) -> int:
     if name not in SFRS:
         raise ValueError(f"Unknown register: {name!r}")
     return SFRS[name]
-
 
 def gpr(name: Union[str, int]) -> int:
     if isinstance(name, int):
@@ -36,9 +34,7 @@ def gpr(name: Union[str, int]) -> int:
         raise ValueError(f"{name} is an SFR, expected 3-bit GPR (R0..R7, X, Y)")
     return idx
 
-
 def pack_op(opcode_name: str, delay: int = 0, sideset: int = 0, **fields: int) -> int:
-    """Pack an instruction word from OPCODE_FIELDS bit definitions."""
     spec = {name: (lsb, width) for name, _msb, lsb, width in OPCODE_FIELDS[opcode_name]}
     unknown = set(fields) - set(spec)
     if unknown:
@@ -51,16 +47,13 @@ def pack_op(opcode_name: str, delay: int = 0, sideset: int = 0, **fields: int) -
         operand |= val << lsb
     return pack_instr(OPCODES[opcode_name], operand, delay=delay, sideset=sideset)
 
-
 @dataclass(slots=True)
 class Label:
     name: str
 
-
 @dataclass(slots=True)
 class Raw:
     word: int
-
 
 @dataclass(slots=True)
 class Branch:
@@ -71,18 +64,14 @@ class Branch:
     delay: int = 0
     sideset: int = 0
 
-
 @dataclass(slots=True)
 class Repeat:
     use_x: bool
     count: int
     body: List["Stmt"]
 
-
 Stmt = Union[Label, Raw, Branch, Repeat]
 
-
-# --- Labels & System ---
 def label(name: str) -> Stmt: return Label(name)
 def sys_op(sub: str, arg: int = 0, delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("SYS", delay, sideset, sub=SYS_OPS[sub], arg=arg))
@@ -95,8 +84,6 @@ def trig(arg: int = 0, delay: int = 0, sideset: int = 0) -> Stmt: return sys_op(
 def brk(arg: int = 0, delay: int = 0, sideset: int = 0) -> Stmt:  return sys_op("BRK", arg, delay, sideset)
 def sync(arg: int = 0, delay: int = 0, sideset: int = 0) -> Stmt: return sys_op("SYNC", arg, delay, sideset)
 
-
-# --- Control Flow ---
 def jump(target: str, cond: str = "ALWAYS", pin_sel: int = 0, delay: int = 0, sideset: int = 0) -> Stmt:
     return Branch("JMP", target, cond, pin_sel, delay, sideset)
 def call(target: str, delay: int = 0, sideset: int = 0) -> Stmt:
@@ -106,8 +93,6 @@ def ret(delay: int = 0, sideset: int = 0) -> Stmt:
 def repeat(count: int, body: List[Stmt]) -> Stmt: return Repeat(False, count, body)
 def repeat_x(body: List[Stmt]) -> Stmt:           return Repeat(True, 1, body)
 
-
-# --- Wait & Timing ---
 def wait(mode: str, pol: int = 0, src_a: int = 0, src_b: int = 0,
          tmo: bool = False, sync_tcmp: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("WAIT", delay, sideset, mode=WAIT_MODES[mode], pol=pol,
@@ -138,8 +123,6 @@ def wait_ser(tmo: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
 def wait_fifo(rx: bool = False, tmo: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
     return wait("INTERNAL", int(rx), 3, 0, tmo, False, delay, sideset)
 
-
-# --- I/O & FIFOs ---
 def out(dst: str, cnt: int = 1, op: str = "NORMAL", ser: bool = False,
         at: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("OUT", delay, sideset, at=int(at), dst=OUT_DSTS[dst],
@@ -166,8 +149,6 @@ def push(blk: bool = True, iffull: bool = False, other: bool = False, dst_lane: 
 def pull(blk: bool = True, ifempty: bool = False, delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("PULL", delay, sideset, blk=int(blk), ifempty=int(ifempty)))
 
-
-# --- Registers, ALU & Co-processor Link ---
 def mov(dst: str, src: str, op: str = "NONE", delay: int = 0, sideset: int = 0) -> Stmt:
     return Raw(pack_op("MOV", delay, sideset, dst=reg(dst), src=reg(src), op=MOV_OPS[op]))
 
@@ -233,8 +214,6 @@ def linecode(name: str) -> List[Stmt]:
     stmts.append(lc_lut(4, rx_lut))
     return stmts
 
-
-# --- Two-Pass Assembler ---
 def _flatten(stmts: Iterable[Stmt], in_repeat: bool = False) -> List[Stmt]:
     out: List[Stmt] = []
     for s in stmts:
@@ -252,9 +231,7 @@ def _flatten(stmts: Iterable[Stmt], in_repeat: bool = False) -> List[Stmt]:
             out.append(s)
     return out
 
-
 def assemble(program: Iterable[Stmt]) -> List[int]:
-    """Assemble statements into a list of 32-bit machine words."""
     flat = _flatten(program)
     labels: dict[str, int] = {}
     pc = 0
@@ -283,9 +260,7 @@ def assemble(program: Iterable[Stmt]) -> List[int]:
                 words.append(pack_op("CALL", s.delay, s.sideset, addr=addr))
     return words
 
-
 def assemble_multi(*programs: Iterable[Stmt]) -> tuple[List[int], List[int]]:
-    """Assemble multiple lane programs sequentially into one shared IMEM image with relocated JMP/CALL PCs."""
     from sw.chronio_isa import OPCODE_NAMES, unpack_instr
     all_words: List[int] = []
     start_pcs: List[int] = []
@@ -305,10 +280,8 @@ def assemble_multi(*programs: Iterable[Stmt]) -> tuple[List[int], List[int]]:
         raise ValueError(f"Combined IMEM size {len(all_words)} exceeds {IMEM_DEPTH}")
     return all_words, start_pcs
 
-
 def to_hex(words: Iterable[int]) -> str:
     return "\n".join(f"{w:08X}" for w in words) + "\n"
-
 
 def save_hex(words: Iterable[int], path: Union[str, Path]) -> None:
     Path(path).write_text(to_hex(words), encoding="utf-8")

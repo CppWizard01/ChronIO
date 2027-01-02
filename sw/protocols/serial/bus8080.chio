@@ -1,0 +1,37 @@
+// Intel 8080 8-Bit Parallel Display Bus
+// D[7:0] = uio[0..7], CS_N = uo[2], DC = uo[3], WR_N = uo[4], RD_N = uo[5]
+// Pulls 4 bytes: cmd 0x2A (DC=0), data 0x12, 0x34, 0xAB (DC=1)
+.pin CS_N = uo[2], DC = uo[3], WR_N = uo[4], RD_N = uo[5]
+
+.lane 0
+    .pincfg out=uio[0],uio[1],uio[2],uio[3],uio[4],uio[5],uio[6],uio[7] set=CS_N,DC,WR_N,RD_N
+    .set PINDIRS = 0x00FF   // uio[7:0] push-pull outputs
+    set pins, {CS_N=1, DC=0, WR_N=1, RD_N=1} [4]
+
+    // Assert CS_N=0
+    set pins, {CS_N=0, DC=0, WR_N=1, RD_N=1} [4]
+
+    // Command write (DC=0): 0x2A
+    pull
+    out pins, 8 [2]
+    set pins, {CS_N=0, DC=0, WR_N=0, RD_N=1} [6]
+    set pins, {CS_N=0, DC=0, WR_N=1, RD_N=1} [6]
+
+    // 3 data writes (DC=1): 0x12, 0x34, 0xAB
+    ldi R3, 3
+data_loop:
+    pull
+    set pins, {CS_N=0, DC=1, WR_N=1, RD_N=1} [2]
+    out pins, 8 [2]
+    set pins, {CS_N=0, DC=1, WR_N=0, RD_N=1} [6]
+    set pins, {CS_N=0, DC=1, WR_N=1, RD_N=1} [6]
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz data_loop
+
+    // Deassert CS_N=1
+    set pins, {CS_N=1, DC=1, WR_N=1, RD_N=1} [6]
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

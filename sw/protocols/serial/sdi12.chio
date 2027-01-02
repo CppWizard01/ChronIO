@@ -1,0 +1,67 @@
+// SDI-12 Environmental Sensor Bus @ 1200 baud 7E1 inverted on uo[2] (idle LOW)
+// Half-bit TPER = 25,000 clks (416.67 us @ 60 MHz, < 32768 -> 2 ticks = 1 bit = 833.3 us)
+// Sends >=12 ms HIGH break + >=8.33 ms LOW mark + 3x 10-bit inverted 7E1 words ("0I!")
+.const TPER 25000
+.pin TX = uo[2]
+
+.lane 0
+    .pincfg set=TX
+    set pins, {TX=0}        // idle LOW (inverted UART)
+    .set TPER = TPER
+    sync 16
+
+    // Idle LOW (4 ticks = 1.67 ms)
+    repeat 4 {
+        set.at pins, {TX=0}
+    }
+
+    // BREAK HIGH: 30 ticks = 12.50 ms (spec >= 12.0 ms)
+    ldi R1, 30
+brk_loop:
+    set.at pins, {TX=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz brk_loop
+
+    // MARK LOW: 22 ticks = 9.17 ms (spec >= 8.33 ms)
+    ldi R1, 22
+mk_loop:
+    set.at pins, {TX=0}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz mk_loop
+
+    // 3x 10-bit inverted 7E1 frames LSB-first (pre-framed in TX FIFO)
+    ldi R3, 3
+byte_loop:
+    pull
+    mov R0, OSR
+    ldi R2, 10
+bit_loop:
+    and R1, R0, 1
+    cmp R1, 0
+    jmp.z bit_lo
+    set.at pins, {TX=1}
+    set.at pins, {TX=1}
+    jmp bit_next
+bit_lo:
+    set.at pins, {TX=0}
+    set.at pins, {TX=0}
+bit_next:
+    shr R0, R0, 1
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz bit_loop
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz byte_loop
+
+    // Trailing idle LOW (4 ticks)
+    repeat 4 {
+        set.at pins, {TX=0}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

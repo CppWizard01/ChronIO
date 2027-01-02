@@ -26,25 +26,18 @@ ALU_OPS = {'ADD': 0, 'SUB': 1, 'ADC': 2, 'SBC': 3, 'AND': 4, 'OR': 5, 'XOR': 6, 
 HOST_SPI_CMDS = {'READ_ID': 0, 'WRITE_IMEM': 1, 'READ_IMEM': 2, 'LANE_CTRL': 3, 'PUSH_TX_FIFO': 4, 'POP_RX_FIFO': 5, 'READ_STATUS': 6}
 SFRS = {'R0': 0, 'R1': 1, 'R2': 2, 'R3': 3, 'R4': 4, 'R5': 5, 'R6': 6, 'R7': 7, 'X': 6, 'Y': 7, 'OSR': 8, 'ISR': 9, 'PINS': 10, 'PINDIRS': 11, 'TIME': 12, 'TCMP': 13, 'TSTAMP': 14, 'TMO': 15, 'FIFO': 16, 'CRCL': 17, 'CRCH': 18, 'POLYL': 19, 'POLYH': 20, 'SERDIV': 21, 'SERCFG': 22, 'LCCFG': 23, 'STATUS': 24, 'EVT': 25, 'TPER': 26, 'CRCCHKL': 27, 'LANEID': 28, 'PINCFG0': 29, 'PINCFG1': 30, 'CRCCHKH': 31}
 LINK_SFRS = ('CRCL', 'CRCH', 'POLYL', 'POLYH', 'SERDIV', 'SERCFG', 'LCCFG', 'CRCCHKL', 'CRCCHKH')
-
-
 def encode_cnt4(n: int) -> int:
-    """Encode 4-bit count field (1..16 where 0 encodes 16)."""
     assert 1 <= n <= 16
     return 0 if n == 16 else n
 
-
 def pack_instr(opcode: int, operand: int, delay: int = 0, sideset: int = 0) -> int:
-    """Pack a 32-bit ChronIO instruction word."""
     assert 0 <= opcode < 32
     assert 0 <= delay < 32
     assert 0 <= sideset < 8
     assert 0 <= operand < (1 << 19)
     return ((opcode & 0x1F) << 27) | ((delay & 0x1F) << 22) | ((sideset & 0x7) << 19) | (operand & 0x7FFFF)
 
-
 def unpack_instr(word: int) -> dict:
-    """Unpack top-level fields of a 32-bit ChronIO instruction word."""
     return {
         "opcode": (word >> 27) & 0x1F,
         "delay": (word >> 22) & 0x1F,

@@ -1,0 +1,68 @@
+// SAE J2716 SENT Automotive Sensor Protocol on uo[2] (idle HIGH)
+// 1 tick = 3.0 us (TPER = 180 clks @ 60 MHz, exact +/-0 cycle edges)
+// Sync pulse: 56 ticks (5L + 51H); 8 nibbles MSB-first from 2 words: 5L + (7+nib)H; pause 5L + idle HIGH
+.const TPER 180
+.pin SENT = uo[2]
+
+.lane 0
+    .pincfg set=SENT
+    set pins, {SENT=1}
+    .set TPER = TPER
+    sync 16
+
+    // Leading idle HIGH (10 ticks)
+    repeat 10 {
+        set.at pins, {SENT=1}
+    }
+
+    // Sync/calibration pulse: 5 ticks LOW + 51 ticks HIGH = 56 ticks total
+    repeat 5 {
+        set.at pins, {SENT=0}
+    }
+    ldi R1, 51
+sync_hi:
+    set.at pins, {SENT=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz sync_hi
+
+    // Emit 8 nibbles MSB-first from 2 pulled 16-bit words
+    ldi R3, 2
+word_loop:
+    pull
+    mov R0, OSR
+    ldi R2, 4
+nib_loop:
+    repeat 5 {
+        set.at pins, {SENT=0}
+    }
+    // Extract top nibble R1 = R0[15:12]
+    mov R1, R0
+    shr R1, R1, 12
+    and R1, R1, 0xF
+    add R1, R1, 7           // HIGH ticks = 7 + nibble (total period = 12 + nibble)
+nib_hi:
+    set.at pins, {SENT=1}
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz nib_hi
+    shl R0, R0, 4
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz nib_loop
+    sub R3, R3, 1
+    cmp R3, 0
+    jmp.nz word_loop
+
+    // Trailing pause pulse delimiter (5L) + idle HIGH (16H)
+    repeat 5 {
+        set.at pins, {SENT=0}
+    }
+    repeat 16 {
+        set.at pins, {SENT=1}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

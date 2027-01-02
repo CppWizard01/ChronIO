@@ -10,7 +10,6 @@ from sw.asm import (
 )
 from sw.chronio_iss import ChronIOISS
 
-
 def test_protocol_1_uart_tx_rx():
     """Protocol 1: 8N1 UART TX (Lane 0) -> wire loopback -> UART RX (Lane 1)."""
     tper = 32  # clocks per bit (1.875 Mbaud @ 60 MHz)
@@ -82,7 +81,6 @@ def test_protocol_1_uart_tx_rx():
     f0_t0 = edges[0][0]
     assert [t - f0_t0 for t, _ in edges[:10]] == [k * tper for k in range(10)]
 
-
 class SpiTargetModel:
     """Behavioral SPI Mode 0 target (CPOL=0, CPHA=0): MOSI=uo[0], SCK=uo[1], CS_n=uo[2]."""
 
@@ -117,7 +115,6 @@ class SpiTargetModel:
         self.prev_cs = cs_n
         self.prev_sck = sck
         return (self.shift_out >> 7) & 1 if cs_n == 0 else 0
-
 
 def test_protocol_2_spi_mode0_full_duplex():
     """Protocol 2: SPI Mode 0 full-duplex controller (Lane 0) <-> Python SPI target."""
@@ -172,7 +169,6 @@ def test_protocol_2_spi_mode0_full_duplex():
     ctrl_rx = [sim.pop_rx(0) for _ in range(len(targ_tx))]
     assert target.rx_bytes == ctrl_tx
     assert ctrl_rx == targ_tx
-
 
 def test_protocol_3_unified_linecode_and_stuffing():
     """Verify unified TX/RX LUT line codes and programmable bit stuffing on ISS."""
@@ -256,7 +252,6 @@ def test_protocol_3_unified_linecode_and_stuffing():
         rx_val = sim.pop_rx(1)
         assert rx_val == payload, f"{lc_name}: expected {payload:#06x}, got {rx_val:#06x}"
 
-
 def test_protocol_4_generic_crc_16_and_32():
     """Verify generic 16-bit and 32-bit CRC checks with firmware-loaded CRCCHKL/H."""
     # 1) 16-bit reflected CRC (poly 0x8408, init 0xFFFF from LCCFG.crc32=0)
@@ -334,7 +329,6 @@ def test_protocol_4_generic_crc_16_and_32():
     sim32.run(300)
     st32 = sim32.pop_rx(0)
     assert st32 is not None and (st32 & 0x21) == 0x21
-
 
 def test_protocol_5_at_and_ser_at_fixes():
     """Verify SERBUSY covers deferred .SER .AT and immediate IN/XCHG .AT execute properly."""

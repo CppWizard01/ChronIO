@@ -1,0 +1,64 @@
+// Precision 100 kHz PWM Generator on uo[2] (TPER = 60 clks = 1 us/tick, period = 10 us)
+// Emits 3 cycles @ 20% duty, 3 cycles @ 50% duty, 3 cycles @ 80% duty
+.const TPER 60
+.pin PWM = uo[2]
+
+.lane 0
+    .pincfg set=PWM
+    set pins, {PWM=0}
+    .set TPER = TPER
+    sync 16
+
+    // Leading LOW (4 ticks)
+    repeat 4 {
+        set.at pins, {PWM=0}
+    }
+
+    // 20% duty (2H / 8L) x 3 cycles
+    ldi R1, 3
+p20_loop:
+    repeat 2 {
+        set.at pins, {PWM=1}
+    }
+    repeat 8 {
+        set.at pins, {PWM=0}
+    }
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz p20_loop
+
+    // 50% duty (5H / 5L) x 3 cycles
+    ldi R1, 3
+p50_loop:
+    repeat 5 {
+        set.at pins, {PWM=1}
+    }
+    repeat 5 {
+        set.at pins, {PWM=0}
+    }
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz p50_loop
+
+    // 80% duty (8H / 2L) x 3 cycles
+    ldi R1, 3
+p80_loop:
+    repeat 8 {
+        set.at pins, {PWM=1}
+    }
+    repeat 2 {
+        set.at pins, {PWM=0}
+    }
+    sub R1, R1, 1
+    cmp R1, 0
+    jmp.nz p80_loop
+
+    // Trailing LOW (10 ticks)
+    repeat 10 {
+        set.at pins, {PWM=0}
+    }
+    wait time
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt

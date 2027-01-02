@@ -1,0 +1,91 @@
+// Intel Low Pin Count (LPC) 4-Bit Shared PC Bus — I/O Read Cycle
+// LAD[3:0] = uio[0..3] (bidirectional, host tristates during TAR1/SYNC/DATA/TAR2)
+// LCLK = uo[3], LFRAME# = uo[4]
+// Pulls 16-bit I/O address (e.g. 0x03F8 = COM1 UART).
+// Pushes [read_byte, 0xCAFE] to RX FIFO.
+.pin LAD0 = uio[0], LAD1 = uio[1], LAD2 = uio[2], LAD3 = uio[3], LCLK = uo[3], LFRAME = uo[4]
+
+.lane 0
+    .pincfg out=LAD0,LAD1,LAD2,LAD3 set=LCLK,LFRAME side=LCLK,LFRAME side_opt
+    .set PINDIRS = 0x000F   // host drives LAD[3:0] push-pull
+    set pins, {LFRAME=1, LCLK=0}
+    ldi R0, 0xF
+    mov OSR, R0
+    out pins, 4 [7]
+
+    pull
+    mov R3, OSR             // 16-bit I/O address (e.g. 0x03F8)
+
+    // Idle rising clock edge (LFRAME#=1, LAD=0xF)
+    nop side(LFRAME=1, LCLK=0) [7]
+    nop side(LFRAME=1, LCLK=1) [7]
+
+    // START: drive LFRAME#=0, LAD=0x0 for 1 clock, then LFRAME#=1, LAD=0x0 for 1 clock
+    ldi R0, 0x0
+    mov OSR, R0
+    out pins, 4 side(LFRAME=0, LCLK=0) [7]
+    nop         side(LFRAME=0, LCLK=1) [7]
+    nop         side(LFRAME=1, LCLK=0) [7]
+    nop         side(LFRAME=1, LCLK=1) [7]
+
+    // CT/DR: 0x0 = I/O Read
+    ldi R0, 0x0
+    mov OSR, R0
+    out pins, 4 side(LFRAME=1, LCLK=0) [7]
+    nop         side(LFRAME=1, LCLK=1) [7]
+
+    // ADDR: 4 nibbles MSN-first
+    ldi R2, 4
+addr_loop:
+    mov R1, R3
+    shr R1, R1, 12
+    and R1, R1, 0xF
+    mov OSR, R1
+    out pins, 4 side(LFRAME=1, LCLK=0) [7]
+    nop         side(LFRAME=1, LCLK=1) [7]
+    shl R3, R3, 4
+    sub R2, R2, 1
+    cmp R2, 0
+    jmp.nz addr_loop
+
+    // TAR1 cycle 0: host drives 0xF; cycle 1: host tristates LAD[3:0] (pulled up to 0xF)
+    ldi R0, 0xF
+    mov OSR, R0
+    out pins, 4 side(LFRAME=1, LCLK=0) [7]
+    nop         side(LFRAME=1, LCLK=1) [7]
+    .set PINDIRS = 0x0000   // tristate LAD[3:0] — hand bus to peripheral
+    nop side(LFRAME=1, LCLK=0) [7]
+    nop side(LFRAME=1, LCLK=1) [7]
+
+    // SYNC: peripheral drives 0x0 (Ready)
+    nop side(LFRAME=1, LCLK=0) [7]
+    nop side(LFRAME=1, LCLK=1) [7]
+
+    // DATA: peripheral drives 2 nibbles LSN-first; sample after 2-FF sync settles
+    nop side(LFRAME=1, LCLK=0) [7]
+    nop side(LFRAME=1, LCLK=1) [7]
+    mov R4, PINS
+    shr R4, R4, 8
+    and R4, R4, 0xF         // low nibble
+
+    nop side(LFRAME=1, LCLK=0) [7]
+    nop side(LFRAME=1, LCLK=1) [7]
+    mov R5, PINS
+    shr R5, R5, 8
+    and R5, R5, 0xF         // high nibble
+    shl R5, R5, 4
+    or R4, R4, R5           // reassembled byte (0x5A)
+
+    // TAR2: 2 turnaround clocks (peripheral drives 0xF then tristates)
+    repeat 2 {
+        nop side(LFRAME=1, LCLK=0) [7]
+        nop side(LFRAME=1, LCLK=1) [7]
+    }
+    nop side(LFRAME=1, LCLK=0) [7]
+
+    mov ISR, R4
+    push
+    ldi R0, 0xCAFE
+    mov ISR, R0
+    push
+    halt
