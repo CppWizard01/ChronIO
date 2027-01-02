@@ -1,0 +1,274 @@
+// ChronIO 4-Lane Smooth Phase-Continuous Synth + On-Chip Galois LFSR Drums
+// Run at CLK_HZ = 1,920,000 Hz (48 kHz * 40 clks/sample).
+//
+// Features (100% hardware-generated on frozen Run 18 ChronIO silicon):
+//   - Lockstep 4-lane start via sig 0 / wait evt 0 keep + sync 128
+//   - Zero-phase-reset continuous .at edge scheduling across vibrato & duty sweeps
+//   - Separate (t_hi, t_lo) per command for arbitrary duty cycles & smooth envelopes
+//   - On-chip 16-bit Galois LFSR (seed 0xACE1, poly 0xB400) on Lane 3 for crisp
+//     white-noise snare & hi-hat percussion (zero random-period square buzz)
+//
+// Command stream per lane (16-bit TX FIFO words):
+//   0x0000                    -> End of song (drive pin LOW and halt)
+//   (t_hi, t_lo, count)       -> TONE  (bit 15 == 0; 64 <= t_hi, t_lo < 32768)
+//   (0x8000 | step, count)    -> REST  (bits 15:14 == 10; 64 <= step <= 16383)
+//   (0xC000 | step, count)    -> NOISE (bits 15:14 == 11, Lane 3 only; step >= 120)
+//
+// Voice mapping:
+//   Lane 0 (V0, uo[2]): Lead Melody (vibrato + smooth duty attack/release)
+//   Lane 1 (V1, uo[3]): 16th-Note Arpeggio (thin pulse with soft duty taper)
+//   Lane 2 (V2, uo[4]): Octave-Bouncing Bass (warm 50% square with soft taper)
+//   Lane 3 (V3, uo[5]): Drums (pitch-dropped Kick + Galois LFSR Snare & Hat)
+
+.pin V0 = uo[2], V1 = uo[3], V2 = uo[4], V3 = uo[5]
+
+// ==================== LANE 0: LEAD MELODY ====================
+.lane 0
+    .pincfg set=V0
+    set pins, {V0=0}
+    sig 0
+    sync 128
+
+l0_loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z l0_done
+    btst R0, 15
+    jmp.nz l0_rest
+    mov R2, R0              // t_hi
+    pull
+    mov R3, OSR             // t_lo
+    pull
+    mov R1, OSR             // count (cycles)
+l0_tone:
+    mov TPER, R2
+    set.at pins, {V0=1}
+    mov R4, TCMP
+l0_wrise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l0_wrise
+    mov TPER, R3
+    set.at pins, {V0=0}
+    mov R4, TCMP
+l0_wfall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l0_wfall
+    sub R1, R1, 1
+    jmp.nz l0_tone
+    jmp l0_loop
+l0_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+    pull
+    mov R1, OSR
+l0_rloop:
+    set.at pins, {V0=0}
+    mov R4, TCMP
+l0_wrest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l0_wrest
+    sub R1, R1, 1
+    jmp.nz l0_rloop
+    jmp l0_loop
+l0_done:
+    set pins, {V0=0}
+    halt
+
+// ==================== LANE 1: ARPEGGIO ====================
+.lane 1
+    .pincfg set=V1
+    set pins, {V1=0}
+    wait evt 0 keep
+    sync 128
+
+l1_loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z l1_done
+    btst R0, 15
+    jmp.nz l1_rest
+    mov R2, R0
+    pull
+    mov R3, OSR
+    pull
+    mov R1, OSR
+l1_tone:
+    mov TPER, R2
+    set.at pins, {V1=1}
+    mov R4, TCMP
+l1_wrise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l1_wrise
+    mov TPER, R3
+    set.at pins, {V1=0}
+    mov R4, TCMP
+l1_wfall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l1_wfall
+    sub R1, R1, 1
+    jmp.nz l1_tone
+    jmp l1_loop
+l1_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+    pull
+    mov R1, OSR
+l1_rloop:
+    set.at pins, {V1=0}
+    mov R4, TCMP
+l1_wrest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l1_wrest
+    sub R1, R1, 1
+    jmp.nz l1_rloop
+    jmp l1_loop
+l1_done:
+    set pins, {V1=0}
+    halt
+
+// ==================== LANE 2: BASS ====================
+.lane 2
+    .pincfg set=V2
+    set pins, {V2=0}
+    wait evt 0 keep
+    sync 128
+
+l2_loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z l2_done
+    btst R0, 15
+    jmp.nz l2_rest
+    mov R2, R0
+    pull
+    mov R3, OSR
+    pull
+    mov R1, OSR
+l2_tone:
+    mov TPER, R2
+    set.at pins, {V2=1}
+    mov R4, TCMP
+l2_wrise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l2_wrise
+    mov TPER, R3
+    set.at pins, {V2=0}
+    mov R4, TCMP
+l2_wfall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l2_wfall
+    sub R1, R1, 1
+    jmp.nz l2_tone
+    jmp l2_loop
+l2_rest:
+    bclr R0, R0, 15
+    mov TPER, R0
+    pull
+    mov R1, OSR
+l2_rloop:
+    set.at pins, {V2=0}
+    mov R4, TCMP
+l2_wrest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l2_wrest
+    sub R1, R1, 1
+    jmp.nz l2_rloop
+    jmp l2_loop
+l2_done:
+    set pins, {V2=0}
+    halt
+
+// ==================== LANE 3: DRUMS (KICK + GALOIS LFSR NOISE) ====================
+.lane 3
+    .pincfg out=V3 set=V3
+    set pins, {V3=0}
+    ldi R6, 0xACE1          // 16-bit Galois LFSR state (non-zero seed)
+    ldi R7, 0xB400          // maximal-length polynomial mask (period 65,535)
+    wait evt 0 keep
+    sync 128
+
+l3_loop:
+    pull
+    mov R0, OSR
+    tst R0, R0
+    jmp.z l3_done
+    btst R0, 15
+    jmp.nz l3_ctrl          // bits 15:14 == 10 (REST) or 11 (NOISE)
+    mov R2, R0              // TONE (kick pitch drop)
+    pull
+    mov R3, OSR
+    pull
+    mov R1, OSR
+l3_tone:
+    mov TPER, R2
+    set.at pins, {V3=1}
+    mov R4, TCMP
+l3_wrise:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l3_wrise
+    mov TPER, R3
+    set.at pins, {V3=0}
+    mov R4, TCMP
+l3_wfall:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l3_wfall
+    sub R1, R1, 1
+    jmp.nz l3_tone
+    jmp l3_loop
+l3_ctrl:
+    btst R0, 14
+    jmp.nz l3_noise
+    bclr R0, R0, 15         // REST
+    mov TPER, R0
+    pull
+    mov R1, OSR
+l3_rloop:
+    set.at pins, {V3=0}
+    mov R4, TCMP
+l3_wrest:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l3_wrest
+    sub R1, R1, 1
+    jmp.nz l3_rloop
+    jmp l3_loop
+l3_noise:
+    bclr R0, R0, 15         // clear mode bits [15:14] to extract step period
+    bclr R0, R0, 14
+    mov TPER, R0
+    pull
+    mov R1, OSR             // noise step count
+l3_nloop:
+    mov OSR, R6             // output LFSR LSB directly onto V3 via out.at
+    out.at pins, 1
+    mov R4, TCMP
+l3_wn:
+    mov R5, TCMP
+    cmp R5, R4
+    jmp.z l3_wn
+    and R5, R6, 1           // step 16-bit Galois LFSR natively in ALU
+    shr R6, R6, 1
+    tst R5, R5
+    jmp.z l3_noxor
+    xor R6, R6, R7
+l3_noxor:
+    sub R1, R1, 1
+    jmp.nz l3_nloop
+    jmp l3_loop
+l3_done:
+    set pins, {V3=0}
+    halt

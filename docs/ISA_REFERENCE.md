@@ -51,8 +51,8 @@
 | `0x14` | **POLYH** | `RW` | CRC Polynomial (High 16-bit) |
 | `0x15` | **SERDIV** | `RW` | Bit-stream clock divider for .SER mode on OUT/IN/XCHG |
 | `0x16` | **SERCFG** | `RW` | Bit[0]=CPOL, Bit[1]=CPHA, Bit[2]=MSB_First, Bit[3]=Ext_Clk, Bits[7:4]=Clk_Pin |
-| `0x17` | **LCCFG** | `RW` | Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en |
-| `0x18` | **STATUS** | `R` | Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[10:8]=TX_LVL, Bits[14:12]=RX_LVL |
+| `0x17` | **LCCFG** | `RW` | Bit[0]=two_phase (0=1-phase, 1=2-phase), Bits[3:1]=stuff_len (0=off, 1..7), Bit[4]=dpll_en, Bit[5]=crc32 (0=16-bit, 1=32-bit), Bit[6]=stuff_same (0=ones-run, 1=same-bit-run), Bit[7]=diff_en, Bit[8]=stream_en, Bit[9]=crc_auto |
+| `0x18` | **STATUS** | `R` | Bit[0]=Z, Bit[1]=C, Bit[2]=T, Bit[3]=LATE (sticky until reset), Bit[4]=SERBUSY, Bit[5]=CRCOK, Bits[11:8]=TX_LVL, Bits[15:12]=RX_LVL |
 | `0x19` | **EVT** | `RW` | Event Flags (Interrupts/Triggers) |
 | `0x1A` | **TPER** | `RW` | Time period auto-added to TCMP |
 | `0x1B` | **CRCCHKL** | `RW` | Expected CRC residue (Low 16-bit) |

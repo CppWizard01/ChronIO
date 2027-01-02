@@ -1,6 +1,6 @@
 # ChronIO `.chio` Assembly Language Reference
 
-`.chio` is the human-readable assembly language for the frozen 32-bit ChronIO v0.3 ISA. Every instruction maps **1-to-1** to a machine word (multi-word expansion only happens in explicit `.` setup directives: `.linecode`, `.lccfg`, `.sercfg`, `.pindirs`, `.pincfg`, and `.set`). It is implemented in [sw/chio.py](file:///C:/Users/sdhai/Desktop/ChronIO/sw/chio.py).
+`.chio` is the human-readable assembly language for the frozen 32-bit ChronIO v0.3 ISA. Every instruction maps **1-to-1** to a machine word (multi-word expansion only happens in explicit `.` setup directives: `.linecode`, `.lccfg`, `.sercfg`, `.pindirs`, `.pincfg`, and `.set`). It is implemented in [sw/chio.py](../sw/chio.py).
 
 ## Syntax Basics
 
@@ -74,7 +74,13 @@ Automatically run during `assemble` and `check`:
 ## CLI Usage
 
 ```bash
-python3 -m sw.chio assemble sw/examples/uart_loopback.chio -o out.hex --header out.h --list
-python3 -m sw.chio check sw/examples/manchester_tx.chio
+python3 -m sw.chio assemble sw/protocols/serial/uart.chio -o out.hex --header out.h --list
+python3 -m sw.chio check sw/protocols/network/ethernet.chio
 python3 -m sw.chio disasm out.hex
+python3 -m sw.chio timing sw/protocols/pulse/ws2818.chio --verbose
+python3 -m sw.chio timing sw/protocols verification/drand/programs
 ```
+
+## Static Timing Checker (`chio timing`)
+
+[`sw/chio_timing.py`](../sw/chio_timing.py) analyzes every control-flow path between timed events (`sync`, `wait.sync`, `.at`) before simulation using ChronIO's exact 4-stage barrel-TDM model. See [`TIMING_CHECKER.md`](TIMING_CHECKER.md) for the full cycle model, `PASS`/`ASSUMED`/`FAIL` semantics, and protocol sweep results, and [`PROGRAMMING_GUIDE.md`](PROGRAMMING_GUIDE.md) for a worked end-to-end example.

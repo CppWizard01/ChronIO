@@ -1,14 +1,4 @@
-"""4-lane polyphonic 'Carol of the Bells' score, hardware command compiler, and WAV renderer.
-
-Matches `audio/carol_synth.chio` running on ChronIO at CLK_HZ = 2.88 MHz
-(48 kHz audio * 60 clocks/sample) with per-voice duty-cycle attacks
-(25% / 50% / 25% / 12.5%) and hardware exponential PWM bell decay computed
-natively by ChronIO's ALU.
-
-Exports `build_song_streams()` and `decay_widths()` so the future cocotb RTL
-verification script can feed the exact same 16-bit TX FIFO streams and verify
-every single pulse width cycle-for-cycle.
-"""
+"""4-lane 'Carol of the Bells' score compiler and audio renderer for audio/carol_synth.chio."""
 
 from __future__ import annotations
 
@@ -17,8 +7,6 @@ import wave
 from pathlib import Path
 
 import numpy as np
-
-# ==================== HARDWARE & TIMING CONSTANTS ====================
 
 CLK_HZ = 2_880_000
 SAMPLE_RATE = 48_000
@@ -57,14 +45,12 @@ SEMITONES = {
     "B": 11,
 }
 
-
 def note_hz(name: str) -> float:
     """Equal-temperament frequency (A4 = 440.0 Hz)."""
     pitch = name[:-1]
     octave = int(name[-1])
     midi = (octave + 1) * 12 + SEMITONES[pitch]
     return 440.0 * (2.0 ** ((midi - 69) / 12.0))
-
 
 def decay_widths(period: int, n_cycles: int, duty_shift: int, decay_shift: int) -> np.ndarray:
     """Bit-exact integer recurrence matching `carol_synth.chio` bell decay."""
@@ -79,9 +65,6 @@ def decay_widths(period: int, n_cycles: int, duty_shift: int, decay_shift: int) 
         if cand >= MIN_HI:
             t_hi = cand
     return out
-
-
-# ==================== 4-VOICE SCORE (G MINOR, 3/4 TIME) ====================
 
 OSTINATO = [("Bb4", 2), ("A4", 1), ("Bb4", 1), ("G4", 2)]
 
@@ -150,9 +133,6 @@ voice3 = (
 
 VOICE_SCORES = [voice0, voice1, voice2, voice3]
 
-
-# ==================== HARDWARE COMMAND COMPILER ====================
-
 def emit_rest(clks: int) -> list[tuple[int, int]]:
     """Split an exact clock rest into (0x8000 | step, count) pairs with MIN_REST <= step <= MAX_TPER."""
     assert clks >= MIN_REST, f"Rest too short: {clks} clks < {MIN_REST}"
@@ -175,7 +155,6 @@ def emit_rest(clks: int) -> list[tuple[int, int]]:
         if r > 0:
             cmds.append((REST_FLAG | r, 1))
     return cmds
-
 
 def compile_voice_cmds(
     score: list[tuple[str | None, int]],
@@ -214,11 +193,9 @@ def compile_voice_cmds(
     cmds.append((0,))
     return cmds
 
-
 def build_song_cmds() -> list[list[tuple[int, ...]]]:
     """Return compiled `(cmd, count)` command lists for all 4 lanes."""
     return [compile_voice_cmds(score, ds) for score, ds in zip(VOICE_SCORES, DUTY_SHIFTS)]
-
 
 def build_song_streams() -> list[list[int]]:
     """Return flat 16-bit TX FIFO word streams for all 4 lanes (ready for cocotb/ISS)."""
@@ -229,9 +206,6 @@ def build_song_streams() -> list[list[int]]:
             words.extend(cmd)
         streams.append(words)
     return streams
-
-
-# ==================== HARDWARE-EXACT DECAYING PWM WAV RENDERER ====================
 
 def _tone_bin_averages(
     start_clk: int,
@@ -266,7 +240,6 @@ def _tone_bin_averages(
     highs = cum_high[1:] - cum_high[:-1]
     return s0, s1, highs.astype(np.float32) / float(CLKS_PER_SAMPLE)
 
-
 def _dc_block(x: np.ndarray, r: float = 0.996) -> np.ndarray:
     """First-order AC coupling capacitor model: y[n] = x[n] - x[n-1] + r * y[n-1]."""
     x_list = x.tolist()
@@ -280,7 +253,6 @@ def _dc_block(x: np.ndarray, r: float = 0.996) -> np.ndarray:
         prev_y = yi
     return np.asarray(y_list, dtype=np.float32)
 
-
 def _rc_lowpass(x: np.ndarray, cutoff_hz: float = 4500.0) -> np.ndarray:
     """First-order analog RC low-pass filter: y[n] = y[n-1] + alpha * (x[n] - y[n-1])."""
     alpha = 1.0 - math.exp(-2.0 * math.pi * cutoff_hz / SAMPLE_RATE)
@@ -291,7 +263,6 @@ def _rc_lowpass(x: np.ndarray, cutoff_hz: float = 4500.0) -> np.ndarray:
         prev_y += alpha * (xi - prev_y)
         y_list[i] = prev_y
     return np.asarray(y_list, dtype=np.float32)
-
 
 def render_wav(out_path: Path) -> None:
     all_cmds = build_song_cmds()
@@ -344,7 +315,6 @@ def render_wav(out_path: Path) -> None:
         wf.writeframes(pcm16.tobytes())
 
     print(f"\nSaved {out_path} ({out_path.stat().st_size:,} bytes)")
-
 
 if __name__ == "__main__":
     render_wav(Path(__file__).resolve().parent / "carol_of_the_bells.wav")

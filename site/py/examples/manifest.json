@@ -1,0 +1,1662 @@
+{
+  "default": "i2c",
+  "count": 71,
+  "protocols": [
+    {
+      "id": "i2s",
+      "file": "i2s.chio",
+      "repoPath": "sw/protocols/audio/i2s.chio",
+      "group": "Audio (3)",
+      "label": "I2S Stereo Audio",
+      "txFifos": {
+        "0": [
+          4660,
+          22136
+        ]
+      },
+      "maxCycles": 1800,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "SD",
+        "uo[3]": "SCK",
+        "uo[4]": "WS"
+      },
+      "note": ""
+    },
+    {
+      "id": "spdif",
+      "file": "spdif.chio",
+      "repoPath": "sw/protocols/audio/spdif.chio",
+      "group": "Audio (3)",
+      "label": "S/PDIF Biphase-Mark",
+      "txFifos": {
+        "0": [
+          42330,
+          15408,
+          21930,
+          4656,
+          3855,
+          1104
+        ]
+      },
+      "maxCycles": 28000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "SPDIF"
+      },
+      "note": ""
+    },
+    {
+      "id": "tdm_audio",
+      "file": "tdm_audio.chio",
+      "repoPath": "sw/protocols/audio/tdm_audio.chio",
+      "group": "Audio (3)",
+      "label": "TDM Multi-Slot Audio",
+      "txFifos": {
+        "0": [
+          4660,
+          22136,
+          39612,
+          57072
+        ]
+      },
+      "maxCycles": 6000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "dali",
+      "file": "dali.chio",
+      "repoPath": "verification/drand/programs/dali.chio",
+      "group": "Blind drand (8)",
+      "label": "DALI 1200 bps",
+      "txFifos": {
+        "0": [
+          1152
+        ]
+      },
+      "maxCycles": 100000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": "Low-rate protocol (ms-scale); window shows start of frame."
+    },
+    {
+      "id": "graycode",
+      "file": "graycode.chio",
+      "repoPath": "verification/drand/programs/graycode.chio",
+      "group": "Blind drand (8)",
+      "label": "Graycode Quadrature",
+      "txFifos": {},
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "CH_A",
+        "uo[3]": "CH_B"
+      },
+      "note": ""
+    },
+    {
+      "id": "ir_nec",
+      "file": "ir_nec.chio",
+      "repoPath": "verification/drand/programs/ir_nec.chio",
+      "group": "Blind drand (8)",
+      "label": "IR NEC Remote",
+      "txFifos": {
+        "0": [
+          60690,
+          52020
+        ]
+      },
+      "maxCycles": 100000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": "Low-rate IR frame (ms-scale); window shows leader + start."
+    },
+    {
+      "id": "ir_rc6",
+      "file": "ir_rc6.chio",
+      "repoPath": "verification/drand/programs/ir_rc6.chio",
+      "group": "Blind drand (8)",
+      "label": "IR RC-6 Mode 0",
+      "txFifos": {
+        "0": [
+          1114
+        ]
+      },
+      "maxCycles": 100000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": "Low-rate IR frame (ms-scale); window shows start."
+    },
+    {
+      "id": "lin",
+      "file": "lin.chio",
+      "repoPath": "verification/drand/programs/lin.chio",
+      "group": "Blind drand (8)",
+      "label": "LIN 2.0 (19.2 kbaud)",
+      "txFifos": {
+        "0": [
+          85,
+          146,
+          52,
+          171,
+          141
+        ]
+      },
+      "maxCycles": 100000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "LIN_TX"
+      },
+      "note": ""
+    },
+    {
+      "id": "max7219",
+      "file": "max7219.chio",
+      "repoPath": "verification/drand/programs/max7219.chio",
+      "group": "Blind drand (8)",
+      "label": "MAX7219 LED Matrix",
+      "txFifos": {
+        "0": [
+          3073,
+          2575,
+          263
+        ]
+      },
+      "maxCycles": 2200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "DIN",
+        "uo[3]": "CLK",
+        "uo[4]": "CS"
+      },
+      "note": ""
+    },
+    {
+      "id": "modbus",
+      "file": "modbus.chio",
+      "repoPath": "verification/drand/programs/modbus.chio",
+      "group": "Blind drand (8)",
+      "label": "Modbus RTU (HW CRC-16)",
+      "txFifos": {
+        "0": [
+          1,
+          3,
+          0,
+          16,
+          0,
+          2
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "TX"
+      },
+      "note": ""
+    },
+    {
+      "id": "wiegand",
+      "file": "wiegand.chio",
+      "repoPath": "verification/drand/programs/wiegand.chio",
+      "group": "Blind drand (8)",
+      "label": "Wiegand-26",
+      "txFifos": {
+        "0": [
+          21674,
+          54592
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "D0",
+        "uo[3]": "D1"
+      },
+      "note": ""
+    },
+    {
+      "id": "concurrent",
+      "file": "concurrent.chio",
+      "repoPath": "sw/protocols/concurrent.chio",
+      "group": "Concurrent (1)",
+      "label": "4-Lane Concurrent Demo",
+      "txFifos": {
+        "0": [
+          85
+        ],
+        "1": [
+          4660,
+          43981
+        ],
+        "2": [
+          165
+        ],
+        "3": [
+          160,
+          85
+        ]
+      },
+      "maxCycles": 5000,
+      "openDrainUio": 3,
+      "lanes": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "UART",
+        "uo[3]": "ETH",
+        "uo[5]": "MOSI",
+        "uo[6]": "SCK",
+        "uo[7]": "CS_n",
+        "uio[0]": "SDA",
+        "uio[1]": "SCL"
+      },
+      "note": ""
+    },
+    {
+      "id": "jtag",
+      "file": "jtag.chio",
+      "repoPath": "sw/protocols/debug/jtag.chio",
+      "group": "Debug (4)",
+      "label": "JTAG IEEE 1149.1 TAP",
+      "txFifos": {
+        "0": [
+          1
+        ]
+      },
+      "maxCycles": 3000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "TDI",
+        "uo[3]": "TCK",
+        "uo[4]": "TMS"
+      },
+      "note": "Without external TAP TDO BFM, reads 0 on TDO."
+    },
+    {
+      "id": "swd",
+      "file": "swd.chio",
+      "repoPath": "sw/protocols/debug/swd.chio",
+      "group": "Debug (4)",
+      "label": "ARM SWD (DPIDR read)",
+      "txFifos": {
+        "0": [
+          2
+        ]
+      },
+      "maxCycles": 3000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[0]": "SWDIO",
+        "uio[1]": "SWCLK"
+      },
+      "note": "Without external SWD target BFM, reads 0 on turnaround."
+    },
+    {
+      "id": "swim",
+      "file": "swim.chio",
+      "repoPath": "sw/protocols/debug/swim.chio",
+      "group": "Debug (4)",
+      "label": "STM8 SWIM",
+      "txFifos": {
+        "0": [
+          2048,
+          1024,
+          0,
+          20480,
+          0,
+          42240
+        ]
+      },
+      "maxCycles": 18000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "updi",
+      "file": "updi.chio",
+      "repoPath": "sw/protocols/debug/updi.chio",
+      "group": "Debug (4)",
+      "label": "AVR UPDI (115.2k 8E2)",
+      "txFifos": {
+        "0": [
+          85,
+          68,
+          0,
+          4,
+          165
+        ]
+      },
+      "maxCycles": 38000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "UPDI"
+      },
+      "note": ""
+    },
+    {
+      "id": "adb",
+      "file": "adb.chio",
+      "repoPath": "sw/protocols/devices/adb.chio",
+      "group": "Devices (15)",
+      "label": "Apple Desktop Bus (ADB)",
+      "txFifos": {
+        "0": [
+          60
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 1,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[0]": "ADB"
+      },
+      "note": "Bidirectional precise pulse widths (65/35 us & 35/65 us)."
+    },
+    {
+      "id": "am230x",
+      "file": "am230x.chio",
+      "repoPath": "sw/protocols/devices/am230x.chio",
+      "group": "Devices (15)",
+      "label": "AM230x / DHT22",
+      "txFifos": {},
+      "maxCycles": 60000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "arinc429",
+      "file": "arinc429.chio",
+      "repoPath": "sw/protocols/devices/arinc429.chio",
+      "group": "Devices (15)",
+      "label": "ARINC 429 (100 kbps)",
+      "txFifos": {
+        "0": [
+          21962,
+          27285
+        ]
+      },
+      "maxCycles": 25000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "HI",
+        "uo[3]": "LO"
+      },
+      "note": "Two-line bipolar return-to-zero signaling with HW brev8 label & odd parity."
+    },
+    {
+      "id": "biss_c",
+      "file": "biss_c.chio",
+      "repoPath": "sw/protocols/devices/biss_c.chio",
+      "group": "Devices (15)",
+      "label": "BiSS-C Encoder",
+      "txFifos": {},
+      "maxCycles": 3500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[3]": "MA_CLK"
+      },
+      "note": ""
+    },
+    {
+      "id": "dcc",
+      "file": "dcc.chio",
+      "repoPath": "sw/protocols/devices/dcc.chio",
+      "group": "Devices (15)",
+      "label": "NMRA DCC Railway",
+      "txFifos": {
+        "0": [
+          3,
+          104,
+          107
+        ]
+      },
+      "maxCycles": 60000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "DCC"
+      },
+      "note": ""
+    },
+    {
+      "id": "gpib",
+      "file": "gpib.chio",
+      "repoPath": "sw/protocols/devices/gpib.chio",
+      "group": "Devices (15)",
+      "label": "IEEE-488 GPIB Parallel Bus",
+      "txFifos": {
+        "0": [
+          16223,
+          17699,
+          20299,
+          8511
+        ]
+      },
+      "maxCycles": 1600,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "DAV#",
+        "uo[3]": "ATN#",
+        "uo[4]": "EOI#"
+      },
+      "note": "Active-LOW 8-bit DIO via HW out.inv pins, 8 + DAV/ATN/EOI handshake."
+    },
+    {
+      "id": "hd44780",
+      "file": "hd44780.chio",
+      "repoPath": "sw/protocols/devices/hd44780.chio",
+      "group": "Devices (15)",
+      "label": "HD44780 LCD 8-Bit",
+      "txFifos": {
+        "0": [
+          56,
+          12,
+          1,
+          79,
+          75
+        ]
+      },
+      "maxCycles": 2000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "maple_bus",
+      "file": "maple_bus.chio",
+      "repoPath": "sw/protocols/devices/maple_bus.chio",
+      "group": "Devices (15)",
+      "label": "SEGA Dreamcast Maple Bus",
+      "txFifos": {
+        "0": [
+          256,
+          8193,
+          57005,
+          48879
+        ]
+      },
+      "maxCycles": 13000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "SDCKA",
+        "uo[3]": "SDCKB"
+      },
+      "note": "2-wire alternating clock/data controller bus with on-chip XOR checksum."
+    },
+    {
+      "id": "mil1553",
+      "file": "mil1553.chio",
+      "repoPath": "sw/protocols/devices/mil1553.chio",
+      "group": "Devices (15)",
+      "label": "MIL-STD-1553B (1 Mbps)",
+      "txFifos": {
+        "0": [
+          10337,
+          42300
+        ]
+      },
+      "maxCycles": 4000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "TX_P",
+        "uo[3]": "TX_N"
+      },
+      "note": "Differential Manchester II with asymmetric 3-bit Command/Data sync shapes."
+    },
+    {
+      "id": "n64",
+      "file": "n64.chio",
+      "repoPath": "sw/protocols/devices/n64.chio",
+      "group": "Devices (15)",
+      "label": "N64 Joybus 1-Wire",
+      "txFifos": {
+        "0": [
+          1
+        ]
+      },
+      "maxCycles": 16000,
+      "openDrainUio": 1,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[0]": "DATA"
+      },
+      "note": ""
+    },
+    {
+      "id": "nes",
+      "file": "nes.chio",
+      "repoPath": "sw/protocols/devices/nes.chio",
+      "group": "Devices (15)",
+      "label": "NES Gamepad Poller",
+      "txFifos": {
+        "0": [
+          0
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "LATCH",
+        "uo[3]": "CLK"
+      },
+      "note": ""
+    },
+    {
+      "id": "ps2",
+      "file": "ps2.chio",
+      "repoPath": "sw/protocols/devices/ps2.chio",
+      "group": "Devices (15)",
+      "label": "PS/2 Keyboard Receiver",
+      "txFifos": {},
+      "maxCycles": 1000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": "RX-only decoder; waits for external PS/2 clock/data."
+    },
+    {
+      "id": "sent",
+      "file": "sent.chio",
+      "repoPath": "sw/protocols/devices/sent.chio",
+      "group": "Devices (15)",
+      "label": "SAE J2716 SENT",
+      "txFifos": {
+        "0": [
+          14940,
+          6376
+        ]
+      },
+      "maxCycles": 60000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "SENT"
+      },
+      "note": ""
+    },
+    {
+      "id": "tm1637",
+      "file": "tm1637.chio",
+      "repoPath": "sw/protocols/devices/tm1637.chio",
+      "group": "Devices (15)",
+      "label": "TM1637 LED Display",
+      "txFifos": {
+        "0": [
+          64,
+          192,
+          63,
+          6,
+          91,
+          143
+        ]
+      },
+      "maxCycles": 18000,
+      "openDrainUio": 3,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[0]": "DIO",
+        "uio[1]": "CLK"
+      },
+      "note": ""
+    },
+    {
+      "id": "xy2_100",
+      "file": "xy2_100.chio",
+      "repoPath": "sw/protocols/devices/xy2_100.chio",
+      "group": "Devices (15)",
+      "label": "XY2-100 Laser Galvo",
+      "txFifos": {
+        "0": [
+          42330,
+          15505
+        ]
+      },
+      "maxCycles": 2600,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "X",
+        "uo[3]": "CLK",
+        "uo[4]": "SYNC",
+        "uo[5]": "Y"
+      },
+      "note": ""
+    },
+    {
+      "id": "can",
+      "file": "can.chio",
+      "repoPath": "sw/protocols/network/can.chio",
+      "group": "Network (9)",
+      "label": "CAN 2.0A 1 Mbps (TX + RX)",
+      "txFifos": {
+        "0": [
+          4658,
+          64543
+        ]
+      },
+      "maxCycles": 5000,
+      "openDrainUio": 0,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "CAN_TX"
+      },
+      "note": "ISO 11898-1 standard frame with on-chip CRC-15, HW 5-same stuffing & live unstuffed EOF."
+    },
+    {
+      "id": "can_fd",
+      "file": "can_fd.chio",
+      "repoPath": "sw/protocols/network/can_fd.chio",
+      "group": "Network (9)",
+      "label": "CAN FD (500k -> 2M BRS)",
+      "txFifos": {
+        "1": [
+          4658,
+          42300
+        ]
+      },
+      "maxCycles": 30000,
+      "openDrainUio": 0,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "CAN_TX"
+      },
+      "note": "Mid-frame bit rate switch (BRS) with on-chip dynamic stuffing, CRC-17, SBC & FSBs."
+    },
+    {
+      "id": "ethernet",
+      "file": "ethernet.chio",
+      "repoPath": "sw/protocols/network/ethernet.chio",
+      "group": "Network (9)",
+      "label": "10BASE-T Ethernet 10 Mbps",
+      "txFifos": {
+        "0": [
+          4660,
+          43981
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "TX"
+      },
+      "note": "Uses link co-processor Manchester + auto CRC-32."
+    },
+    {
+      "id": "hdlc",
+      "file": "hdlc.chio",
+      "repoPath": "sw/protocols/network/hdlc.chio",
+      "group": "Network (9)",
+      "label": "HDLC / PPP (750 kbps)",
+      "txFifos": {
+        "0": [
+          1023,
+          64382
+        ]
+      },
+      "maxCycles": 7500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "TX"
+      },
+      "note": "Uses link co-processor 5-ones bit stuffing + CRC-16-CCITT."
+    },
+    {
+      "id": "hdmi_cec",
+      "file": "hdmi_cec.chio",
+      "repoPath": "sw/protocols/network/hdmi_cec.chio",
+      "group": "Network (9)",
+      "label": "HDMI-CEC",
+      "txFifos": {
+        "0": [
+          4096,
+          3456
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "knx",
+      "file": "knx.chio",
+      "repoPath": "sw/protocols/network/knx.chio",
+      "group": "Network (9)",
+      "label": "KNX TP1 Bus Contention",
+      "txFifos": {
+        "0": [
+          144,
+          17,
+          66,
+          60
+        ],
+        "1": [
+          188,
+          18,
+          85,
+          4
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 1,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[0]": "BUS"
+      },
+      "note": "Two lanes contend on one open-drain wire; loser detects collision, backs off & retries."
+    },
+    {
+      "id": "usb_fs",
+      "file": "usb_fs.chio",
+      "repoPath": "sw/protocols/network/usb_fs.chio",
+      "group": "Network (9)",
+      "label": "USB Full-Speed 12 Mbps",
+      "txFifos": {
+        "0": [
+          42495
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "D+",
+        "uo[3]": "D-"
+      },
+      "note": "Uses link co-processor (.ser/NRZI/CRC)."
+    },
+    {
+      "id": "usb_ls",
+      "file": "usb_ls.chio",
+      "repoPath": "sw/protocols/network/usb_ls.chio",
+      "group": "Network (9)",
+      "label": "USB Low-Speed 1.5 Mbps",
+      "txFifos": {
+        "0": [
+          42495
+        ]
+      },
+      "maxCycles": 2500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "D-",
+        "uo[3]": "D+"
+      },
+      "note": "Uses link co-processor (.ser/NRZI/CRC); TX shown, DPLL RX may differ by 1 clk from RTL."
+    },
+    {
+      "id": "usb_pd",
+      "file": "usb_pd.chio",
+      "repoPath": "sw/protocols/network/usb_pd.chio",
+      "group": "Network (9)",
+      "label": "USB Power Delivery (BMC)",
+      "txFifos": {
+        "0": [
+          4513,
+          37164,
+          2049
+        ]
+      },
+      "maxCycles": 45000,
+      "openDrainUio": 0,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "CC1"
+      },
+      "note": "Hardware biphase_m BMC (300 kbps), IEEE CRC-32, and Lane 1 4b5b symbol table."
+    },
+    {
+      "id": "dcf77",
+      "file": "dcf77.chio",
+      "repoPath": "sw/protocols/pulse/dcf77.chio",
+      "group": "Pulse (11)",
+      "label": "DCF77 Time Signal",
+      "txFifos": {
+        "0": [
+          0,
+          288,
+          1280,
+          0
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": "60-second real-time frame; simulation captures initial pulses."
+    },
+    {
+      "id": "dshot",
+      "file": "dshot.chio",
+      "repoPath": "sw/protocols/pulse/dshot.chio",
+      "group": "Pulse (11)",
+      "label": "DShot300 ESC",
+      "txFifos": {
+        "0": [
+          33562
+        ]
+      },
+      "maxCycles": 8500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "DSHOT"
+      },
+      "note": ""
+    },
+    {
+      "id": "em4100",
+      "file": "em4100.chio",
+      "repoPath": "sw/protocols/pulse/em4100.chio",
+      "group": "Pulse (11)",
+      "label": "RFID EM4100",
+      "txFifos": {
+        "0": [
+          65416,
+          21794,
+          43537,
+          0
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "ir_rc5",
+      "file": "ir_rc5.chio",
+      "repoPath": "sw/protocols/pulse/ir_rc5.chio",
+      "group": "Pulse (11)",
+      "label": "IR RC-5",
+      "txFifos": {
+        "0": [
+          12613
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "iso14443a",
+      "file": "iso14443a.chio",
+      "repoPath": "sw/protocols/pulse/iso14443a.chio",
+      "group": "Pulse (11)",
+      "label": "ISO 14443A (Modified Miller)",
+      "txFifos": {
+        "0": [
+          147,
+          32
+        ]
+      },
+      "maxCycles": 20000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "TX"
+      },
+      "note": "106 kbps Modified Miller X/Y/Z sequences with HW odd parity."
+    },
+    {
+      "id": "morse",
+      "file": "morse.chio",
+      "repoPath": "sw/protocols/pulse/morse.chio",
+      "group": "Pulse (11)",
+      "label": "Morse Code",
+      "txFifos": {},
+      "maxCycles": 40000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "onewire_link",
+      "file": "onewire_link.chio",
+      "repoPath": "sw/protocols/pulse/onewire_link.chio",
+      "group": "Pulse (11)",
+      "label": "1-Wire Link Layer",
+      "txFifos": {
+        "0": [
+          204,
+          68
+        ]
+      },
+      "maxCycles": 60000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "pwm",
+      "file": "pwm.chio",
+      "repoPath": "sw/protocols/pulse/pwm.chio",
+      "group": "Pulse (11)",
+      "label": "PWM Duty Sweep",
+      "txFifos": {
+        "0": [
+          12,
+          30,
+          48
+        ]
+      },
+      "maxCycles": 12000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "PWM"
+      },
+      "note": ""
+    },
+    {
+      "id": "qi",
+      "file": "qi.chio",
+      "repoPath": "sw/protocols/pulse/qi.chio",
+      "group": "Pulse (11)",
+      "label": "Qi Wireless Power",
+      "txFifos": {
+        "0": [
+          3,
+          384,
+          385
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "sirc",
+      "file": "sirc.chio",
+      "repoPath": "sw/protocols/pulse/sirc.chio",
+      "group": "Pulse (11)",
+      "label": "Sony SIRC 12-Bit",
+      "txFifos": {
+        "0": [
+          149
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "ws2818",
+      "file": "ws2818.chio",
+      "repoPath": "sw/protocols/pulse/ws2818.chio",
+      "group": "Pulse (11)",
+      "label": "WS2818 / WS2812B 800 kHz",
+      "txFifos": {
+        "0": [
+          165,
+          60,
+          145
+        ]
+      },
+      "maxCycles": 2600,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "DIN"
+      },
+      "note": ""
+    },
+    {
+      "id": "bus8080",
+      "file": "bus8080.chio",
+      "repoPath": "sw/protocols/serial/bus8080.chio",
+      "group": "Serial (20)",
+      "label": "Intel 8080 8-Bit Parallel",
+      "txFifos": {
+        "0": [
+          42,
+          18,
+          52,
+          171
+        ]
+      },
+      "maxCycles": 1500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "dmx512",
+      "file": "dmx512.chio",
+      "repoPath": "sw/protocols/serial/dmx512.chio",
+      "group": "Serial (20)",
+      "label": "DMX512 (250 kbaud)",
+      "txFifos": {
+        "0": [
+          0,
+          255,
+          128
+        ]
+      },
+      "maxCycles": 25000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "i2c",
+      "file": "i2c.chio",
+      "repoPath": "sw/protocols/serial/i2c.chio",
+      "group": "Serial (20)",
+      "label": "I2C 400 kHz (Ctrl + Tgt)",
+      "txFifos": {
+        "0": [
+          160,
+          85
+        ]
+      },
+      "maxCycles": 4500,
+      "openDrainUio": 3,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[1]": "SCL",
+        "uio[0]": "SDA",
+        "uio_oe[0]": "SDA_OE",
+        "uio_oe[1]": "SCL_OE"
+      },
+      "note": "Default preset: 2-lane open-drain I2C controller + on-chip target."
+    },
+    {
+      "id": "i3c_sdr",
+      "file": "i3c_sdr.chio",
+      "repoPath": "sw/protocols/serial/i3c_sdr.chio",
+      "group": "Serial (20)",
+      "label": "MIPI I3C SDR",
+      "txFifos": {
+        "0": [
+          165,
+          60
+        ]
+      },
+      "maxCycles": 8000,
+      "openDrainUio": 3,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uio[0]": "SDA",
+        "uio[1]": "SCL"
+      },
+      "note": "Switches mid-frame from open-drain (250 kHz) to push-pull SDR (937.5 kHz) with T-bits."
+    },
+    {
+      "id": "iso7816",
+      "file": "iso7816.chio",
+      "repoPath": "sw/protocols/serial/iso7816.chio",
+      "group": "Serial (20)",
+      "label": "ISO 7816-3 Smart Card",
+      "txFifos": {
+        "1": [
+          0,
+          164
+        ]
+      },
+      "maxCycles": 32000,
+      "openDrainUio": 1,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[3]": "CLK",
+        "uio[0]": "IO"
+      },
+      "note": "Lane 0 supplies 1.875 MHz card CLK; Lane 1 runs half-duplex T=0 8E2 I/O."
+    },
+    {
+      "id": "lpc",
+      "file": "lpc.chio",
+      "repoPath": "sw/protocols/serial/lpc.chio",
+      "group": "Serial (20)",
+      "label": "Intel LPC 4-Bit Bus",
+      "txFifos": {
+        "0": [
+          1016
+        ]
+      },
+      "maxCycles": 2500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[3]": "LCLK",
+        "uo[4]": "LFRAME#"
+      },
+      "note": "4-bit multiplexed LAD[3:0] PC bus with host tristate turnaround (TAR1/SYNC/DATA/TAR2)."
+    },
+    {
+      "id": "mdio",
+      "file": "mdio.chio",
+      "repoPath": "sw/protocols/serial/mdio.chio",
+      "group": "Serial (20)",
+      "label": "MDIO Clause 22",
+      "txFifos": {
+        "0": [
+          20482,
+          42330
+        ]
+      },
+      "maxCycles": 12000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "microwire",
+      "file": "microwire.chio",
+      "repoPath": "sw/protocols/serial/microwire.chio",
+      "group": "Serial (20)",
+      "label": "Microwire Serial",
+      "txFifos": {
+        "0": [
+          1557
+        ]
+      },
+      "maxCycles": 6000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "midi",
+      "file": "midi.chio",
+      "repoPath": "sw/protocols/serial/midi.chio",
+      "group": "Serial (20)",
+      "label": "MIDI (31.25 kbaud)",
+      "txFifos": {
+        "0": [
+          144,
+          60,
+          127
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "qspi",
+      "file": "qspi.chio",
+      "repoPath": "sw/protocols/serial/qspi.chio",
+      "group": "Serial (20)",
+      "label": "Quad SPI (0xEB)",
+      "txFifos": {
+        "0": [
+          60160,
+          4660,
+          22016
+        ]
+      },
+      "maxCycles": 3500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[3]": "SCK",
+        "uo[4]": "CS_n"
+      },
+      "note": ""
+    },
+    {
+      "id": "sd_bus",
+      "file": "sd_bus.chio",
+      "repoPath": "sw/protocols/serial/sd_bus.chio",
+      "group": "Serial (20)",
+      "label": "SD Card (Native Bus)",
+      "txFifos": {
+        "0": [
+          18432,
+          1,
+          43655,
+          2048,
+          1,
+          43655
+        ]
+      },
+      "maxCycles": 13000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "sd_spi",
+      "file": "sd_spi.chio",
+      "repoPath": "sw/protocols/serial/sd_spi.chio",
+      "group": "Serial (20)",
+      "label": "SD Card (SPI Mode)",
+      "txFifos": {
+        "0": [
+          16384,
+          0,
+          149,
+          18432,
+          1,
+          43655
+        ]
+      },
+      "maxCycles": 12000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "sdi12",
+      "file": "sdi12.chio",
+      "repoPath": "sw/protocols/serial/sdi12.chio",
+      "group": "Serial (20)",
+      "label": "SDI-12 Sensor Bus",
+      "txFifos": {
+        "0": [
+          463,
+          295,
+          446
+        ]
+      },
+      "maxCycles": 65000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "spi0",
+      "file": "spi0.chio",
+      "repoPath": "sw/protocols/serial/spi0.chio",
+      "group": "Serial (20)",
+      "label": "SPI Mode 0 (CPOL=0, CPHA=0)",
+      "txFifos": {
+        "0": [
+          165
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "MOSI",
+        "uo[3]": "SCK",
+        "uo[4]": "CS_n"
+      },
+      "note": ""
+    },
+    {
+      "id": "spi1",
+      "file": "spi1.chio",
+      "repoPath": "sw/protocols/serial/spi1.chio",
+      "group": "Serial (20)",
+      "label": "SPI Mode 1 (CPOL=0, CPHA=1)",
+      "txFifos": {
+        "0": [
+          165
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "MOSI",
+        "uo[3]": "SCK",
+        "uo[4]": "CS_n"
+      },
+      "note": ""
+    },
+    {
+      "id": "spi2",
+      "file": "spi2.chio",
+      "repoPath": "sw/protocols/serial/spi2.chio",
+      "group": "Serial (20)",
+      "label": "SPI Mode 2 (CPOL=1, CPHA=0)",
+      "txFifos": {
+        "0": [
+          165
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "MOSI",
+        "uo[3]": "SCK",
+        "uo[4]": "CS_n"
+      },
+      "note": ""
+    },
+    {
+      "id": "spi3",
+      "file": "spi3.chio",
+      "repoPath": "sw/protocols/serial/spi3.chio",
+      "group": "Serial (20)",
+      "label": "SPI Mode 3 (CPOL=1, CPHA=1)",
+      "txFifos": {
+        "0": [
+          165
+        ]
+      },
+      "maxCycles": 1200,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {
+        "uo[2]": "MOSI",
+        "uo[3]": "SCK",
+        "uo[4]": "CS_n"
+      },
+      "note": ""
+    },
+    {
+      "id": "ssi32",
+      "file": "ssi32.chio",
+      "repoPath": "sw/protocols/serial/ssi32.chio",
+      "group": "Serial (20)",
+      "label": "SSI 32-Bit Encoder",
+      "txFifos": {},
+      "maxCycles": 4000,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    },
+    {
+      "id": "uart",
+      "file": "uart.chio",
+      "repoPath": "sw/protocols/serial/uart.chio",
+      "group": "Serial (20)",
+      "label": "UART 115.2 kbaud (TX + RX)",
+      "txFifos": {
+        "0": [
+          85
+        ]
+      },
+      "maxCycles": 6500,
+      "openDrainUio": 0,
+      "lanes": [
+        0,
+        1
+      ],
+      "loopbackUart": true,
+      "labels": {
+        "uo[2]": "UART TX"
+      },
+      "note": ""
+    },
+    {
+      "id": "usart",
+      "file": "usart.chio",
+      "repoPath": "sw/protocols/serial/usart.chio",
+      "group": "Serial (20)",
+      "label": "Synchronous USART",
+      "txFifos": {
+        "0": [
+          85
+        ]
+      },
+      "maxCycles": 1500,
+      "openDrainUio": 0,
+      "lanes": [
+        0
+      ],
+      "loopbackUart": false,
+      "labels": {},
+      "note": ""
+    }
+  ]
+}

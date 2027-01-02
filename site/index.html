@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChronIO — A cycle-exact protocol engine in silicon</title>
+<meta name="description" content="ChronIO: a 4-lane barrel TDM software-defined protocol emulator ASIC in Hardcaml, on IHP 130 nm at 60 MHz. Jane Street × Tiny Tapeout.">
+<meta name="theme-color" content="#ffffff">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ffffff'/><circle cx='16' cy='16' r='10' fill='none' stroke='%23c9a45c' stroke-width='1.5'/><line x1='16' y1='16' x2='16' y2='8' stroke='%238a5a24' stroke-width='1.8' stroke-linecap='round'/></svg>">
+</head>
+<body>
+
+<!-- ============================== NAV ============================== -->
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <div class="nav-left">
+      <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Toggle section sidebar" aria-expanded="false" aria-controls="sidebar">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/>
+          <line x1="7.5" y1="3.5" x2="7.5" y2="16.5"/>
+        </svg>
+      </button>
+      <a href="#top" class="brand" aria-label="ChronIO home">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10.2" stroke="#c9a45c" stroke-width="1.2"/><circle cx="12" cy="12" r="6.8" stroke="#c9a45c" stroke-opacity="0.6" stroke-width="0.7" stroke-dasharray="1.2 1.8"/><line x1="12" y1="12" x2="12" y2="4.5" stroke="#8a5a24" stroke-width="1.6" stroke-linecap="round"/><line x1="12" y1="12" x2="17" y2="12" stroke="#14181f" stroke-width="1.2" stroke-linecap="round"/></svg>
+        <span>Chron<em>IO</em></span>
+      </a>
+    </div>
+    <div class="nav-crumb" id="navCrumb">Overview</div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <a class="nav-cta" href="playground.html" style="background:rgba(138,90,36,0.10);color:var(--accent);border-color:rgba(138,90,36,0.28)">Playground</a>
+      <a class="nav-cta" href="https://github.com/CppWizard01/ChronIO" target="_blank" rel="noopener">Source ↗</a>
+    </div>
+  </div>
+  <div class="progress" id="progress"></div>
+</header>
+
+<!-- ============================== SIDEBAR ============================== -->
+<div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
+<aside class="sidebar" id="sidebar" aria-label="Sections">
+  <div class="sidebar-head">
+    <span class="sidebar-label">Sections</span>
+  </div>
+  <nav class="sidebar-nav" id="navIndex">
+    <a href="#top" data-title="Overview"><span class="s-num">00</span><span class="s-name">Overview</span></a>
+    <a href="#design" data-title="Design"><span class="s-num">01</span><span class="s-name">Design</span></a>
+    <a href="#different" data-title="What makes it different"><span class="s-num">02</span><span class="s-name">What makes it different</span></a>
+    <a href="#verification" data-title="Verification"><span class="s-num">03</span><span class="s-name">Verification</span></a>
+    <a href="#silicon" data-title="Silicon"><span class="s-num">04</span><span class="s-name">Silicon</span></a>
+    <a href="playground.html" data-title="Playground"><span class="s-num">05</span><span class="s-name">Playground ↗</span></a>
+  </nav>
+</aside>
+
+<main id="top">
+
+<!-- ============================== HERO ============================== -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <h1 class="hero-title" aria-label="ChronIO">
+        <span class="mask"><span class="ch">C</span><span class="ch">h</span><span class="ch">r</span><span class="ch">o</span><span class="ch">n</span></span><span class="mask"><em><span class="ch">I</span><span class="ch">O</span></em></span>
+      </h1>
+      <p class="hero-statement">A 4-lane barrel time-division-multiplexed protocol emulator ASIC in Hardcaml, running at 60 MHz with cycle-exact timed I/O.</p>
+    </div>
+    <div class="dial-wrap">
+      <canvas id="dial" aria-label="Animated dial showing the four-lane barrel rotation"></canvas>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="hero-ledger">
+      <div><div class="v">60<small>MHz</small></div><div class="k">Signed off, slow corner</div></div>
+      <div><div class="v">4 <small>×</small> 15<small>MIPS</small></div><div class="k">Hazard-free barrel lanes</div></div>
+      <div><div class="v" id="statTotalProtocols">67</div><div class="k">Protocols · 0 hardcoded</div></div>
+      <div><div class="v" id="statSigrokCount">48</div><div class="k">sigrok-cli decodes (8 blind)</div></div>
+      <div><div class="v">1.225<small>mm²</small></div><div class="k">8 × 4 tiles + 4 KB SRAM</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 1 · DESIGN ============================== -->
+<section class="sec paper" id="design" data-theme="paper">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-num rv"><span class="roman">01</span><span class="kicker">Design</span></div>
+      <div>
+        <h2 class="display rv">A programmable protocol processor.</h2>
+      </div>
+    </div>
+
+    <div class="prose-grid">
+      <div class="spacer"></div>
+      <div class="prose rv">
+        <p class="drop">ChronIO is a 4-lane barrel processor written in <strong>Hardcaml</strong>, designed so wire protocols can be implemented purely in firmware without hardcoded protocol blocks. Four independent hardware lanes share a single 4 KB instruction SRAM through a 4-stage barrel-interleaved pipeline.</p>
+        <p>Each lane owns its own registers, shift registers, FIFOs, and pin window. The 32-bit ISA provides primitives for driving pins, sampling pins, and scheduling edges against a shared 16-bit timer. On lanes 0 and 1, a programmable link co-processor handles line coding, bit stuffing, DPLL clock recovery, and 16/32-bit CRC so the same frozen RTL supports 12 Mbps USB Full-Speed and 10BASE-T Ethernet alongside UART, SPI, and I²C. Across all suites, 67 protocols have been verified in firmware on the same frozen RTL—including 8 drawn at random after hardware freeze and 48 decoded independently by <code class="i">sigrok-cli</code>—backed by a static <code class="i">.at</code> timing checker that verifies deadline slack before simulation.</p>
+      </div>
+      <aside class="margin-col">
+        <div class="marginalia rv d1"><span class="kicker">Process</span>130 nm CMOS, 8 × 4 Tiny Tapeout tiles with one hard <code class="i">1024×32</code> SRAM macro.</div>
+        <div class="marginalia rv d2"><span class="kicker">Single source</span>One machine-readable ISA specification generates the Hardcaml decoder, Python assembler tables, and ISA reference.</div>
+        <div class="marginalia rv d3"><span class="kicker">Host SPI</span>Loaded by an RP2350 over a 4-wire SPI target; all lanes boot halted until firmware is written.</div>
+      </aside>
+    </div>
+
+    <!-- Barrel pipeline -->
+    <div class="sub-head rv">
+      <div class="kicker">Barrel pipeline</div>
+      <h3>Four-stage hazard-free barrel pipeline</h3>
+      <p>Each clock cycle issues the next lane into fetch (<code class="i">F1 → F2 → ID → EX</code>). By the time a lane returns four cycles later, its previous instruction has retired, eliminating data hazards, forwarding muxes, and cross-lane stalls.</p>
+    </div>
+
+    <div class="arch-grid">
+      <div class="instrument rv">
+        <div class="inst-bar">
+          <span class="title">Pipeline occupancy</span>
+          <div class="controls">
+            <button class="ctl on" id="barrelPlay">Pause</button>
+            <button class="ctl" id="barrelStep">Step ›</button>
+            <span class="readout">cycle <b id="barrelCycle">0</b></span>
+          </div>
+        </div>
+        <canvas class="fluid" id="barrel" height="330"></canvas>
+        <div class="barrel-legend" id="barrelLegend">
+          <span class="lane-chip" data-lane="0"><i style="background:var(--lane0)"></i>Lane 0 · link</span>
+          <span class="lane-chip" data-lane="1"><i style="background:var(--lane1)"></i>Lane 1 · link</span>
+          <span class="lane-chip" data-lane="2"><i style="background:var(--lane2)"></i>Lane 2</span>
+          <span class="lane-chip" data-lane="3"><i style="background:var(--lane3)"></i>Lane 3</span>
+          <span class="kicker" style="margin-left:auto">click a lane to trace it</span>
+        </div>
+      </div>
+      <div class="instrument rv d1" style="display:flex;flex-direction:column">
+        <div class="barrel-notes">
+          <div class="kicker" style="margin-bottom:12px">Execution model</div>
+          <h3>15 MIPS per lane</h3>
+          <p>Two fetch stages absorb the single-port SRAM read latency; decode and execute never see a dependency on an in-flight instruction from the same lane.</p>
+          <p>Per-lane registers, context, and pin-matrix windows are formally proven non-interfering for unbounded time, so one lane running I²C cannot perturb another lane’s 10 Mbps Manchester stream.</p>
+        </div>
+        <div class="lane-state" id="laneState" style="margin-top:auto">
+          <div><div class="ln">LANE 0</div><div class="pc">—</div><div class="st">—</div></div>
+          <div><div class="ln">LANE 1</div><div class="pc">—</div><div class="st">—</div></div>
+          <div><div class="ln">LANE 2</div><div class="pc">—</div><div class="st">—</div></div>
+          <div><div class="ln">LANE 3</div><div class="pc">—</div><div class="st">—</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Single top-level block diagram -->
+    <div class="instrument overview-diag rv">
+      <div class="inst-bar">
+        <span class="title">Core block diagram · Top-level interconnect</span>
+      </div>
+      <div class="schem-stage" id="coreDiagStage" title="Click to zoom">
+        <img id="coreDiagImg" src="assets/diagrams/core_overview.png" alt="ChronIO top-level core block diagram" loading="lazy">
+      </div>
+      <div class="schem-meta">
+        <div>
+          <div class="schem-title">Top-level interconnect</div>
+          <div class="schem-desc">Pins &amp; shifters, shared timebase/event/pin control, and host SPI, barrel pipeline and per-lane FIFOs. Click to inspect full resolution.</div>
+        </div>
+        <div class="schem-mod">17 Hardcaml modules</div>
+      </div>
+    </div>
+
+    <!-- Compact ISA & uart.chio excerpt -->
+    <div class="sub-head rv">
+      <div class="kicker">ISA &amp; .chio firmware</div>
+      <h3>32-bit ISA and .chio assembly</h3>
+      <p>The UART transmit loop takes seven 32-bit instructions to emit a 115,200 baud 8N1 frame. Click any line to inspect its bit-field encoding, or run it on Lane 0.</p>
+    </div>
+
+    <div class="instrument prog rv">
+      <div class="prog-left">
+        <div class="inst-bar">
+          <span class="title">UART 8N1 · TX loop excerpt</span>
+        </div>
+        <div class="prog-src" id="progSrc"></div>
+        <div class="scope">
+          <div class="scope-top">
+            <span class="kicker">Lane 0 · TX on <span style="text-transform:none">uo[2]</span> · 115 200 baud</span>
+            <div class="controls">
+              <span class="readout">byte</span>
+              <input class="byte-in" id="byteIn" value="0xC5" maxlength="4" aria-label="byte to transmit">
+              <button class="ctl" id="runUart">Run ▸</button>
+            </div>
+          </div>
+          <canvas class="fluid" id="uartwave" height="146"></canvas>
+          <div class="readout" id="uartReadout">TPER = 521 clocks = 8.683 µs per bit · 0.03 % baud error</div>
+        </div>
+      </div>
+      <div class="prog-right">
+        <div class="inst-bar"><span class="title">32-bit instruction decode</span><span>click any line on the left</span></div>
+        <div class="word">
+          <div class="word-src" id="wordSrc"></div>
+          <div class="wbits" id="wbits"></div>
+          <div class="wbit-idx" id="widx"></div>
+          <div class="fields" id="fields"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 2 · WHAT MAKES IT DIFFERENT ============================== -->
+<section class="sec" id="different">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-num rv"><span class="roman">02</span><span class="kicker">What makes it different</span></div>
+      <div>
+        <h2 class="display rv">Timed I/O and the link co-processor.</h2>
+        <p class="lede rv d1">Two hardware features handle the timing and framing demands of serial protocols: deadline-scheduled <code class="i">.at</code> I/O that prevents cumulative drift, and a configurable link co-processor on lanes 0–1.</p>
+      </div>
+    </div>
+
+    <!-- .at timing -->
+    <div class="sub-head rv" style="margin-top:0">
+      <div class="kicker">Timed I/O</div>
+      <h3>Absolute timestamp scheduling (<code class="i">.at</code>)</h3>
+      <p>Delay-loop timing accumulates error whenever a branch or FIFO stall shifts the code path. ChronIO instead compares against an absolute timestamp and increments it in hardware (<code class="i">TCMP += TPER</code>), keeping edges on a fixed grid.</p>
+    </div>
+
+    <div class="time-layout">
+      <div class="instrument rv">
+        <div class="inst-bar">
+          <span class="title">Edge placement — relative vs absolute</span>
+          <div class="controls">
+            <button class="ctl" id="timeReseed">Re-run ↻</button>
+          </div>
+        </div>
+        <canvas class="fluid" id="timing" height="350"></canvas>
+        <div class="slider-row">
+          <label for="jit">Code-path jitter</label>
+          <input type="range" id="jit" min="0" max="12" value="5">
+          <span class="readout"><b id="jitV">0–5</b> clocks / bit</span>
+        </div>
+        <div class="slider-row">
+          <label for="tper">TPER (bit period)</label>
+          <input type="range" id="tper" min="2" max="80" value="60">
+          <span class="readout"><b id="tperV">60</b> clocks = <b id="baudV">1.000 Mbaud</b></span>
+          <span class="late-lamp" id="lateLamp" style="margin-left:auto"><i></i>STATUS.LATE</span>
+        </div>
+      </div>
+      <div class="time-side rv d1">
+        <div class="stat"><div class="v bad" id="driftRel">0 ns</div><div class="k">Accumulated error · delay loop</div></div>
+        <div class="stat"><div class="v good" id="driftAbs">0 ns</div><div class="k">Accumulated error · <span style="text-transform:none">.at</span></div></div>
+        <p>Every <code class="i">.at</code> edge lands on the 16.67 ns clock grid. Receivers capture incoming edges with <code class="i">TSTAMP</code> to re-anchor <code class="i">TCMP</code> on a start bit.</p>
+        <p>If a deadline is missed (for instance, <code class="i">TPER</code> shorter than the 4-clock lane slot), <code class="i">STATUS.LATE</code> latches sticky high. A static <code class="i">.at</code> timing checker verifies worst-case deadline slack (<span id="timingBreakdown"><strong>20</strong> <code class="i">PASS</code>, <strong>21</strong> <code class="i">ASSUMED</code> on pre-loaded TX FIFO, <strong>26</strong> <code class="i">NO_AT</code>, <strong>0</strong> <code class="i">FAIL</code> across 71 firmware files</span>) before simulation.</p>
+      </div>
+    </div>
+
+    <!-- Link co-processor -->
+    <div class="sub-head rv">
+      <div class="kicker">Link co-processor · lanes 0–1</div>
+      <h3>Programmable line codec, bit stuffer, and CRC</h3>
+      <p>Lanes 0 and 1 stream bits through a configurable 4-state, 2-phase TX LUT and 8-bit RX truth table, a 1–7 run-length stuffer, an edge-locking DPLL, and a reflected 16/32-bit LFSR CRC. Select an encoding below to inspect the wire waveform, stuffed stream, CRC, and <code class="i">.chio</code> configuration.</p>
+    </div>
+
+    <div class="instrument lab rv">
+      <div class="lab-main">
+        <div class="inst-bar"><span class="title">Link lab</span><span>click bits to flip them</span></div>
+        <div class="lab-row">
+          <span class="kicker">Payload · 2 bytes, LSB first on the wire</span>
+          <div class="bits" id="payloadBits"></div>
+        </div>
+        <div class="lab-row">
+          <span class="kicker">After stuffing <span id="stuffNote" class="dim"></span></span>
+          <div class="bits stream" id="streamBits"></div>
+        </div>
+        <canvas class="fluid" id="linewave" height="210"></canvas>
+      </div>
+      <div class="lab-side">
+        <div>
+          <span class="kicker" style="display:block;margin-bottom:10px">Line code · <span style="text-transform:none">.linecode</span></span>
+          <div class="opt-group" id="lcOpts"></div>
+        </div>
+        <div>
+          <span class="kicker" style="display:block;margin-bottom:10px">Bit stuffing</span>
+          <div class="opt-group" id="stOpts"></div>
+        </div>
+        <div>
+          <span class="kicker" style="display:block;margin-bottom:10px">CRC engine</span>
+          <div class="opt-group" id="crcOpts"></div>
+          <div style="margin-top:16px"><div class="crc-val" id="crcVal">0x0000</div><div class="crc-sub" id="crcSub"></div></div>
+        </div>
+        <div>
+          <span class="kicker" style="display:block;margin-bottom:10px">Generated setup</span>
+          <div class="chio-out" id="chioOut"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 3 · VERIFICATION ============================== -->
+<section class="sec paper" id="verification" data-theme="paper">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-num rv"><span class="roman">03</span><span class="kicker">Verification</span></div>
+      <div>
+        <h2 class="display rv">Post-freeze blind protocol trial.</h2>
+        <p class="lede rv d1">After freezing the RTL, ChronIO committed to a future round of the drand public randomness beacon and implemented the 8 drawn protocols purely in firmware, with zero RTL changes and independent <code class="i">sigrok-cli</code> decoding.</p>
+      </div>
+    </div>
+
+    <!-- Blind trial FIRST -->
+    <div class="instrument trial rv" id="trialBox">
+      <div class="trial-steps">
+        <div class="tstep" data-s="0"><div class="n">01 · COMMIT</div><div class="h">Freeze, hash, and promise</div><div class="d">20-protocol pool, draw count 8, and frozen RTL SHA-256 <code>9dd50856…62c4</code> committed at round 35196639.</div></div>
+        <div class="tstep" data-s="1"><div class="n">02 · WAIT</div><div class="h">Target a future round</div><div class="d">Round 35196645 verified <code>HTTP 425 Too Early</code> before publication — the outcome did not yet exist.</div></div>
+        <div class="tstep" data-s="2"><div class="n">03 · BEACON</div><div class="h">Randomness published</div><div class="d">Quicknet BLS signature checked: <code>sha256(signature) == randomness</code>.</div></div>
+        <div class="tstep" data-s="3"><div class="n">04 · DRAW</div><div class="h">Deterministic selection</div><div class="d"><code>random.Random(int(r,16)).sample(pool, 8)</code></div></div>
+        <div class="tstep" data-s="4"><div class="n">05 · VERIFY</div><div class="h">8 / 8 pass on frozen RTL</div><div class="d">Hash re-asserted before every test; decoded by <code>sigrok-cli 0.7.2</code> (post-trial <code>sync</code> slack on <code>modbus.chio</code> &amp; <code>wiegand.chio</code> disclosed).</div></div>
+      </div>
+      <div class="trial-stage">
+        <div class="inst-bar" style="padding:0;border:0;background:transparent"><span class="title">drand quicknet · round 35196645</span><button class="ctl" id="trialReplay">Replay ↻</button></div>
+        <div class="beacon" id="beacon"></div>
+        <div class="pool" id="pool"></div>
+        <table class="results" id="results">
+          <thead><tr><th>Protocol</th><th>Timing @ 60 MHz</th><th>sigrok decode</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="p">LIN 2.0</td><td class="m">19 200 baud · TPER 3125</td><td class="m">Break, Sync, ID 12 parity ok, 0x34 0xAB, checksum 0x8D</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">IR RC-6</td><td class="m">t = 444.4 µs · TPER 26667</td><td class="m">Sync, start, field 0, toggle 1, addr 04, data 5A</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">DALI</td><td class="m">1 200 bps Manchester</td><td class="m">Short addr 2, level 128 (0x0480)</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">Graycode</td><td class="m">1.0 µs / edge · TPER 60</td><td class="m">counts 0…8…5 (+8 fwd, −4 rev)</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">IR NEC</td><td class="m">½t = 281.25 µs · TPER 16875</td><td class="m">Leader, addr 0x12, cmd 0x34</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">Wiegand-26</td><td class="m">100 µs pulse · 500 µs gap</td><td class="m">facility 0xA9, card 0x55AA</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">Modbus RTU</td><td class="m">115 200 baud · TPER 521</td><td class="m">Read Holding Regs, on-chip CRC-16 0xCEC5 correct</td><td class="ok">PASS</td></tr>
+            <tr><td class="p">MAX7219</td><td class="m">16-bit SPI mode 0</td><td class="m">Shutdown off, intensity max, digit 1 = 07</td><td class="ok">PASS</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Protocols & RTL Captures -->
+    <div class="sub-head rv">
+      <div class="kicker" id="protoCountHeading">67 verified protocols</div>
+      <h3>Protocol library and RTL waveforms</h3>
+      <p>Organized into 6 families — <strong>Serial</strong>, <strong>Network</strong>, <strong>Debug</strong>, <strong>Pulse</strong>, <strong>Audio</strong>, and <strong>Devices</strong> — plus 8 post-freeze blind draws and a 4-lane concurrent run (<code class="i">UART 1M + 10BASE-T + SPI + I²C</code>, <code class="i">LATE = 0</code>). Counts, decoder split, and per-protocol <code class="i">TPER_min</code> load directly from <code class="i">verification/results.json</code> (<code class="i">docs/RESULTS.md</code>); DCF77 is simulated at 1000× real time.</p>
+    </div>
+
+    <div class="proto-strip rv" id="protoStrip"></div>
+
+    <div class="captures rv">
+      <div class="inst-bar cap-bar">
+        <span class="title">RTL waveform captures</span>
+        <div class="controls" id="capTabs"></div>
+      </div>
+      <div class="cap-stage" id="capStage"></div>
+      <div class="cap-caption"><span id="capText"></span><span class="mono dim">Verilator · 60 MHz · click to zoom</span></div>
+    </div>
+
+    <!-- Verification checks summary -->
+    <div class="sub-head rv">
+      <div class="kicker">Verification stack</div>
+      <h3>Verification suite summary</h3>
+      <p>Directed protocol tests, independent decoding, constrained random differential testing, unbounded formal proofs, mutation auditing, and post-layout gate-level simulation.</p>
+    </div>
+
+    <div class="checks-grid rv">
+      <div class="chk-card">
+        <div class="chk-k">Protocol decoding</div>
+        <div class="chk-v" id="checkerSplit">48 + 19</div>
+        <div class="chk-d" id="checkerSplitDesc"><strong>48</strong> independently decoded by <code class="i">sigrok-cli 0.7.2</code> (8 blind draws) + <strong>19</strong> via project reference decoders.</div>
+      </div>
+      <div class="chk-card">
+        <div class="chk-k">Formal proofs</div>
+        <div class="chk-v">9 / 9</div>
+        <div class="chk-d">8 unbounded sequential proofs (SymbiYosys) including per-lane regfile, context and pin-matrix isolation, plus exhaustive ALU.</div>
+      </div>
+      <div class="chk-card">
+        <div class="chk-k">Constrained random</div>
+        <div class="chk-v">9 / 9</div>
+        <div class="chk-d">Random programs checked against the cycle-accurate Python ISS with exact ±0-cycle <code class="i">.at</code> and timeout assertions.</div>
+      </div>
+      <div class="chk-card">
+        <div class="chk-k">RTL coverage</div>
+        <div class="chk-v">100% toggle</div>
+        <div class="chk-d">91.09% line, 95.82% branch, and 109 / 109 functional bins sampled directly from executed SRAM fetches.</div>
+      </div>
+      <div class="chk-card">
+        <div class="chk-k">Mutation testing</div>
+        <div class="chk-v">134 / 200</div>
+        <div class="chk-d">134 killed, 2 proven equivalent, 64 unclassified via <code class="i">mcy</code>; survivors closed real checker gaps in <code class="i">CRCCHKL/H</code>.</div>
+      </div>
+      <div class="chk-card">
+        <div class="chk-k">Gate-level &amp; margins</div>
+        <div class="chk-v">8 / 8 + 3</div>
+        <div class="chk-d">Post-PnR netlist passes under IHP PDK models with zero X/Z (zero-delay functional GLS), plus UART eye, DPLL margin and lane-isolation sweeps in <code class="i">margins/</code>.</div>
+      </div>
+    </div>
+
+    <!-- Formal lane-isolation & mutation breakdown -->
+    <div class="proof-detail-grid rv">
+      <div class="proof-card">
+        <div class="proof-head">
+          <div>
+            <div class="kicker">Formal non-interference · SymbiYosys v0.72</div>
+            <h4>Unbounded <code class="i">lane_isolation</code> proof</h4>
+          </div>
+          <span class="proof-tag">abc pdr · 5 s</span>
+        </div>
+        <p class="proof-lead">Proves cross-lane isolation for all inputs and unbounded cycles across the three shared per-lane boundaries (verified against the frozen RTL, SHA-256 <code class="i">9dd50856…</code>):</p>
+        <ul class="iso-list">
+          <li><strong><code class="i">chronio_regfile</code></strong> — For any symbolic <code class="i">(victim_lane, victim_reg)</code>, writes to any other lane never perturb <code class="i">rs</code>, <code class="i">rt</code>, <code class="i">x</code>, or <code class="i">y</code> reads.</li>
+          <li><strong><code class="i">chronio_gpio_ctrl</code> (twin-instance)</strong> — Arbitrary symbolic aggressor activity on the other 3 lanes never alters the victim’s <code class="i">uo_out</code>, <code class="i">uio_out</code>, <code class="i">uio_oe</code>, 4-lane open-drain safety, or Host SPI priority on <code class="i">uo[1:0]</code>.</li>
+          <li><strong><code class="i">chronio_ctx</code></strong> — Outside a lane’s barrel slot, <code class="i">pc</code>, <code class="i">en</code>, <code class="i">halt</code>, <code class="i">dly_cnt</code>, <code class="i">z</code>, <code class="i">c</code>, <code class="i">t</code>, and sticky <code class="i">late</code> are strictly frozen.</li>
+        </ul>
+      </div>
+
+      <div class="proof-card">
+        <div class="proof-head">
+          <div>
+            <div class="kicker">Fault-injection audit · Yosys mcy (seed 42)</div>
+            <h4>200-mutant breakdown</h4>
+          </div>
+          <span class="proof-tag">67.68% non-equiv kill</span>
+        </div>
+        <p class="proof-lead">Single-cell faults injected into the frozen RTL (SRAM macro excluded) to expose testbench blind spots rather than inflate a headline score.</p>
+        <div class="mut-bar-wrap">
+          <div class="mut-bar-modern" aria-label="Mutation breakdown: 108 Tier 1 killed, 26 Tier 2 killed, 2 equivalent, 64 unclassified">
+            <span class="mb-t1" style="width:54%" title="108 killed by Tier 1 (54.0%)"></span>
+            <span class="mb-t2" style="width:13%" title="26 killed by Tier 2 (13.0%)"></span>
+            <span class="mb-eq" style="width:1%" title="2 proven equivalent (1.0%)"></span>
+            <span class="mb-un" style="width:32%" title="64 unclassified (32.0%)"></span>
+          </div>
+          <div class="mut-legend-modern">
+            <span><i class="mb-t1"></i><strong>108</strong> Tier 1 killed</span>
+            <span><i class="mb-t2"></i><strong>26</strong> Tier 2 killed</span>
+            <span><i class="mb-eq"></i><strong>2</strong> equiv (<code class="i">seq≤5</code>)</span>
+            <span><i class="mb-un"></i><strong>64</strong> unclassified</span>
+          </div>
+        </div>
+        <p class="proof-foot">Survivors motivated targeted stress firmware that closed 2 real checker gaps on <code class="i">CRCCHKL/H</code> (comparator and register checks). The 64 unclassified mutants reflect the fast simulation subset and 5-cycle induction bound.</p>
+      </div>
+    </div>
+
+    <!-- One-command reproduction bar -->
+    <div class="repro-card rv">
+      <div>
+        <div class="kicker">Reproducibility · Single source of truth</div>
+        <h4>One-command verification &amp; CI</h4>
+        <p><code class="i">make verify</code> checks the frozen RTL hash, runs all 67 protocols, the 4-lane demo, random tests, and timing checks, and regenerates the single results table used by the README, this page, and the playground. Formal, gate-level, and mutation run separately.</p>
+        <div class="repro-cmds">
+          <div class="repro-cmd"><span>Core</span>make verify JOBS=4</div>
+          <div class="repro-cmd"><span>Separate</span>make formal &nbsp;·&nbsp; make gate-level &nbsp;·&nbsp; make mutation</div>
+          <div class="repro-cmd"><span>Docker</span>docker build --target verify -t chronio-verify . &amp;&amp; docker run --rm -v "$PWD:/work" -w /work chronio-verify</div>
+        </div>
+      </div>
+      <div class="repro-links">
+        <a class="repro-link primary" href="https://github.com/CppWizard01/ChronIO/blob/main/docs/RESULTS.md" target="_blank" rel="noopener">docs/RESULTS.md ↗</a>
+        <a class="repro-link" href="assets/results.json" target="_blank" rel="noopener">results.json ↗</a>
+        <a class="repro-link" href="https://github.com/CppWizard01/ChronIO/blob/main/Dockerfile" target="_blank" rel="noopener">Dockerfile ↗</a>
+        <a class="repro-link" href="https://github.com/CppWizard01/ChronIO/actions/workflows/verify.yaml" target="_blank" rel="noopener">CI workflow ↗</a>
+      </div>
+    </div>
+
+    <!-- Two bugs caught -->
+    <div class="sub-head rv">
+      <div class="kicker">Bug log</div>
+      <h3>Bugs caught during verification</h3>
+    </div>
+
+    <div class="cases">
+      <article class="case rv">
+        <div class="kicker">Bug 01 · RTL</div>
+        <h4><code style="font-size:.82em">out.inv isr</code> did not invert</h4>
+        <p>A random program diverged from the instruction-set simulator by a single carry bit. Twenty-one directed protocol tests and three margin sweeps had passed straight over it.</p>
+        <div class="diff"><span class="c">Core shift datapath · out.inv isr</span>
+<span class="del">- … (mux2 (lane_issue &amp;: ex_out_isr) ex_osr_data ex_in_val)</span>
+<span class="add">+ … (mux2 (lane_issue &amp;: ex_out_isr) out_raw     ex_in_val)</span></div>
+        <dl><dt>Found by</dt><dd>CRV profile 1, seed 2 — RTL vs ISS differential</dd><dt>Fixed</dt><dd>One line of Hardcaml, before hardware freeze</dd></dl>
+      </article>
+      <article class="case rv d1">
+        <div class="kicker">Bug 02 · Firmware</div>
+        <h4>Trailing <code style="font-size:.82em">nop [10]</code> before USB FS SE0</h4>
+        <p>A stale <code class="i">nop [10]</code> held the bus for ~8.8 bit periods before SE0. ChronIO’s own receiver stopped sampling early and never noticed; the independent decoder flagged bit-stuffing errors.</p>
+        <div class="diff"><span class="c">USB Full-Speed firmware · lane 0</span>
+<span class="del">-     wait ser
+-     nop [10]</span>
+<span class="add">+     wait ser
++     set pins, {DM=0, DP=0} [8]   // SE0 right after FCS</span></div>
+        <dl><dt>Found by</dt><dd><code class="i">sigrok-cli</code> usb_signalling + usb_packet</dd><dt>Fixed</dt><dd>Firmware only — the RTL was already correct</dd></dl>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 4 · SILICON ============================== -->
+<section class="sec" id="silicon">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-num rv"><span class="roman">04</span><span class="kicker">Silicon</span></div>
+      <div>
+        <h2 class="display rv">Physical layout and timing signoff.</h2>
+        <p class="lede rv d1">LibreLane signoff on 130 nm CMOS: 1.225 mm², 43,348 standard cells around one 1024×32 SRAM macro (61.92% utilisation), closing 60 MHz on the slow corner with zero DRC, LVS, or antenna violations.</p>
+      </div>
+    </div>
+
+    <!-- Full-width interactive 3D GDS viewer -->
+    <div class="instrument c3d-wrap rv" id="chip-3d">
+      <div class="inst-bar c3d-bar">
+        <span class="title">3D Silicon Layout</span>
+        <div class="controls">
+          <button class="ctl" id="c3dResetBtn">Reset</button>
+        </div>
+      </div>
+      <div class="c3d-stage">
+        <canvas id="c3dCanvas" aria-label="Interactive 3D view of the ChronIO silicon layout"></canvas>
+        <div class="c3d-labels" id="c3dLabels"></div>
+        <div class="c3d-hud" id="c3dHud">Loading 3D layout…</div>
+      </div>
+      <div class="c3d-controls">
+        <div class="c3d-sliders">
+          <label class="c3d-slider">
+            <span>Explode</span>
+            <input type="range" id="c3dExplode" min="0" max="15" step="0.5" value="0">
+            <b id="c3dExplodeVal">0</b>
+          </label>
+        </div>
+        <div class="c3d-layers" id="c3dLayers"></div>
+      </div>
+    </div>
+
+    <div class="signoff-grid">
+      <div class="instrument rv">
+        <div class="inst-bar"><span class="title">Setup timing · 16.67 ns period</span><span>post-RCX OpenSTA</span></div>
+        <div class="corners" id="corners"></div>
+      </div>
+      <div class="instrument rv d1">
+        <div class="checks">
+          <div class="check"><div class="v z">0</div><div class="k">Route DRC</div></div>
+          <div class="check"><div class="v z">0</div><div class="k">Netgen LVS errors</div></div>
+          <div class="check"><div class="v z">0</div><div class="k">Antenna violations</div></div>
+          <div class="check"><div class="v">130<span style="font-size:.45em" class="dim"> ps</span></div><div class="k">Worst hold slack</div></div>
+        </div>
+        <div class="power">
+          <svg viewBox="0 0 180 180" id="powerDonut"></svg>
+          <div>
+            <div class="kicker" style="margin-bottom:8px">Power · nom_typ @ 60 MHz</div>
+            <div class="display" style="font-size:38px">20.06 <span style="font-size:.5em" class="dim">mW</span></div>
+            <ul style="margin-top:10px">
+              <li><span><i style="background:var(--gilt)"></i>Internal</span><span>16.34 mW</span></li>
+              <li><span><i style="background:var(--verdigris)"></i>Switching</span><span>3.69 mW</span></li>
+              <li><span><i style="background:var(--terracotta)"></i>Leakage</span><span>32.5 µW</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== MUSIC CLIP & COLOPHON ============================== -->
+<section class="sec paper coda-sec" id="coda" data-theme="paper">
+  <div class="wrap">
+    <div class="coda-head rv">
+      <div>
+        <div class="kicker">Audio demo</div>
+        <h3 class="display coda-title">Four-lane polyphonic synthesis.</h3>
+      </div>
+      <p class="coda-note">Rendered from RTL simulation of three 4-voice <code class="i">.chio</code> polyphonic synthesisers using <code class="i">.at</code> edge scheduling (one voice per lane). Click any waveform to seek.</p>
+    </div>
+
+    <div class="audio-grid">
+      <div class="instrument track rv" data-src="assets/audio/carol_of_the_bells.mp3">
+        <div class="meta">4 lanes · polyphonic square waves</div>
+        <div class="ttl">Carol of the <em>Bells</em></div>
+        <canvas></canvas>
+        <div class="row"><button class="play" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg></button><div class="scrub"><div class="pos"></div></div><div class="time">0:00</div></div>
+      </div>
+      <div class="instrument track rv d1" data-src="assets/audio/gymnopedie_no1.mp3">
+        <div class="meta">4 lanes · sustained reed voices</div>
+        <div class="ttl">Gymnopédie <em>No. 1</em></div>
+        <canvas></canvas>
+        <div class="row"><button class="play" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg></button><div class="scrub"><div class="pos"></div></div><div class="time">0:00</div></div>
+      </div>
+      <div class="instrument track rv d2" data-src="assets/audio/chronio_bgm_smooth.mp3">
+        <div class="meta">4 lanes · vibrato, duty sweeps &amp; LFSR percussion</div>
+        <div class="ttl">ChronIO <em>Original Loop</em></div>
+        <canvas></canvas>
+        <div class="row"><button class="play" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg></button><div class="scrub"><div class="pos"></div></div><div class="time">0:00</div></div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="colophon">
+    <div class="wrap">
+      <div class="sign rv">Chron<em>IO</em></div>
+      <div class="colo-grid">
+        <div><span class="kicker">Designer</span>Dhairya Sharma</div>
+        <div><span class="kicker">Reference (in repo)</span><a href="https://github.com/CppWizard01/ChronIO/blob/main/docs/ISA_REFERENCE.md" target="_blank" rel="noopener">Full ISA &amp; SFR map</a><br><a href="https://github.com/CppWizard01/ChronIO/blob/main/docs/CHIO_LANGUAGE.md" target="_blank" rel="noopener">.chio language</a><br><a href="https://github.com/CppWizard01/ChronIO/tree/main/docs/diagrams" target="_blank" rel="noopener">All 15 module diagrams</a><br><a href="playground.html">Interactive playground</a></div>
+        <div><span class="kicker">Evidence</span><a href="https://github.com/CppWizard01/ChronIO/blob/main/docs/RESULTS.md" target="_blank" rel="noopener">Protocol results table</a><br><a href="https://github.com/CppWizard01/ChronIO/blob/main/verification/README.md" target="_blank" rel="noopener">Verification reports</a><br><a href="https://github.com/CppWizard01/ChronIO/blob/main/signoff/README.md" target="_blank" rel="noopener">Signoff reports</a></div>
+        <div><span class="kicker">Source &amp; Build</span><a href="https://github.com/CppWizard01/ChronIO" target="_blank" rel="noopener">github.com/CppWizard01/ChronIO</a><br><a href="https://github.com/CppWizard01/ChronIO/blob/main/Dockerfile" target="_blank" rel="noopener">Pinned Dockerfile</a><br><a href="https://github.com/CppWizard01/ChronIO/actions/workflows/verify.yaml" target="_blank" rel="noopener">Verify CI workflow</a></div>
+      </div>
+      <div class="colo-foot"><span>ChronIO · IHP 130 nm</span><span>Frozen RTL · 9dd50856</span></div>
+    </div>
+  </footer>
+</section>
+
+</main>
+
+<script src="js/data.js"></script>
+<script src="js/dial.js"></script>
+<script src="js/viz.js"></script>
+<script src="js/chip3d.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

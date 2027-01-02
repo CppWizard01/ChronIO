@@ -1,20 +1,4 @@
-"""4-lane polyphonic 'Gymnopedie No. 1' (Erik Satie) score, compiler, and warm stereo WAV renderer.
-
-Matches `audio/gymnopedie_synth.chio` running on ChronIO at CLK_HZ = 1.92 MHz
-(48 kHz audio * 40 clocks/sample) with per-cycle hardware Attack-Decay (AD)
-PWM envelopes computed natively by ChronIO's ALU.
-
-Post-silicon analog signal chain (modeled in Python for playback):
-  - Exact 40-clock bin-average PWM integration (no aliasing shortcuts)
-  - AC-coupling DC blocker (r = 0.997)
-  - 3-pole warm analog RC low-pass per voice (750 / 920 / 920 / 1250 Hz)
-  - Stereo panning across the 4 voices
-  - Warm damped Schroeder concert-hall reverb (~28% wet; bypass with --dry)
-
-Exports `build_song_streams()` and `ad_widths()` so ISS/cocotb verification can
-feed the exact same 16-bit TX FIFO streams and verify every pulse width to the
-single clock cycle.
-"""
+"""4-lane 'Gymnopedie No. 1' score compiler and audio renderer for audio/gymnopedie_synth.chio."""
 
 from __future__ import annotations
 
@@ -25,8 +9,6 @@ from pathlib import Path
 
 import numpy as np
 from scipy.signal import lfilter
-
-# ==================== HARDWARE & TIMING CONSTANTS ====================
 
 CLK_HZ = 1_920_000
 SAMPLE_RATE = 48_000
@@ -72,7 +54,6 @@ SEMITONES = {
     "B": 11,
 }
 
-
 def note_hz(name: str) -> float:
     """Equal-temperament frequency (A4 = 440.0 Hz)."""
     pitch = name[:-1]
@@ -80,13 +61,11 @@ def note_hz(name: str) -> float:
     midi = (octave + 1) * 12 + SEMITONES[pitch]
     return 440.0 * (2.0 ** ((midi - 69) / 12.0))
 
-
 def peak_hi_for_lane(period: int, lane: int) -> int:
     """Peak high pulse width matching `gymnopedie_synth.chio`."""
     if lane == 3:
         return (period >> 2) + (period >> 3)  # 37.5%
     return period >> 1                        # 50%
-
 
 def ad_widths(period: int, n_cycles: int, lane: int) -> np.ndarray:
     """Bit-exact integer recurrence matching `gymnopedie_synth.chio` AD envelope."""
@@ -117,9 +96,6 @@ def ad_widths(period: int, n_cycles: int, lane: int) -> np.ndarray:
             if cand >= MIN_HI:
                 t_hi = cand
     return out
-
-
-# ==================== 4-VOICE SCORE (D MAJOR, 3/4 TIME, 21 BARS) ====================
 
 # Lane 0: Warm bass foundation (G2 - D2 alternation, then modal shift, final D2 pedal)
 voice0 = (
@@ -182,9 +158,6 @@ voice3 = (
 
 VOICE_SCORES = [voice0, voice1, voice2, voice3]
 
-
-# ==================== HARDWARE COMMAND COMPILER ====================
-
 def emit_rest(clks: int) -> list[tuple[int, int]]:
     """Split an exact clock rest into (0x8000 | step, count) pairs with MIN_REST <= step <= MAX_TPER."""
     assert clks >= MIN_REST, f"Rest too short: {clks} clks < {MIN_REST}"
@@ -207,7 +180,6 @@ def emit_rest(clks: int) -> list[tuple[int, int]]:
         if r > 0:
             cmds.append((REST_FLAG | r, 1))
     return cmds
-
 
 def compile_voice_cmds(score: list[tuple[str | None, int]], lane: int) -> list[tuple[int, ...]]:
     """Compile one voice score into exact `(period, count)` commands plus `(0,)` halt sentinel."""
@@ -241,11 +213,9 @@ def compile_voice_cmds(score: list[tuple[str | None, int]], lane: int) -> list[t
     cmds.append((0,))
     return cmds
 
-
 def build_song_cmds() -> list[list[tuple[int, ...]]]:
     """Return compiled `(cmd, count)` command lists for all 4 lanes."""
     return [compile_voice_cmds(score, lane) for lane, score in enumerate(VOICE_SCORES)]
-
 
 def build_song_streams() -> list[list[int]]:
     """Return flat 16-bit TX FIFO word streams for all 4 lanes (ready for cocotb/ISS)."""
@@ -256,9 +226,6 @@ def build_song_streams() -> list[list[int]]:
             words.extend(cmd)
         streams.append(words)
     return streams
-
-
-# ==================== HARDWARE-EXACT AD PWM & ANALOG STEREO RENDERER ====================
 
 def _tone_bin_averages(
     start_clk: int,
@@ -291,11 +258,9 @@ def _tone_bin_averages(
     highs = cum_high[1:] - cum_high[:-1]
     return s0, s1, highs.astype(np.float32) / float(CLKS_PER_SAMPLE)
 
-
 def _dc_block(x: np.ndarray, r: float = 0.997) -> np.ndarray:
     """First-order AC-coupling capacitor: y[n] = x[n] - x[n-1] + r * y[n-1]."""
     return lfilter([1.0, -1.0], [1.0, -r], x).astype(np.float32)
-
 
 def _rc_lowpass_3pole(x: np.ndarray, cutoff_hz: float) -> np.ndarray:
     """3 cascaded 1-pole analog RC low-pass filters (-18 dB/oct) for a warm, mellow timbre."""
@@ -306,7 +271,6 @@ def _rc_lowpass_3pole(x: np.ndarray, cutoff_hz: float) -> np.ndarray:
     for _ in range(3):
         y = lfilter(b, a, y)
     return y.astype(np.float32)
-
 
 def _damped_comb(x: np.ndarray, delay: int, feedback: float, damp: float) -> np.ndarray:
     """Schroeder comb filter with 1-pole HF damping inside the feedback loop.
@@ -323,7 +287,6 @@ def _damped_comb(x: np.ndarray, delay: int, feedback: float, damp: float) -> np.
     a[delay] -= feedback * (1.0 - damp)
     return lfilter(b, a, x).astype(np.float32)
 
-
 def _allpass(x: np.ndarray, delay: int, gain: float) -> np.ndarray:
     """Schroeder allpass diffuser: H(z) = (-g + z^-M) / (1 - g*z^-M)."""
     b = np.zeros(delay + 1, dtype=np.float64)
@@ -333,7 +296,6 @@ def _allpass(x: np.ndarray, delay: int, gain: float) -> np.ndarray:
     a[0] = 1.0
     a[delay] = -gain
     return lfilter(b, a, x).astype(np.float32)
-
 
 def _hall_reverb(dry_l: np.ndarray, dry_r: np.ndarray, wet_mix: float = 0.28) -> tuple[np.ndarray, np.ndarray]:
     """Lush stereo Schroeder concert-hall reverb with warm HF damping."""
@@ -368,7 +330,6 @@ def _hall_reverb(dry_l: np.ndarray, dry_r: np.ndarray, wet_mix: float = 0.28) ->
     out_l = (1.0 - wet_mix) * dry_l + wet_mix * wet_l
     out_r = (1.0 - wet_mix) * dry_r + wet_mix * wet_r
     return out_l, out_r
-
 
 def render_wav(out_path: Path, dry_only: bool = False) -> None:
     all_cmds = build_song_cmds()
@@ -436,7 +397,6 @@ def render_wav(out_path: Path, dry_only: bool = False) -> None:
 
     print(f"\nSaved {out_path} ({out_path.stat().st_size:,} bytes, {total_samples / SAMPLE_RATE:.2f} s stereo)")
 
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compile & render Erik Satie's Gymnopedie No. 1 for ChronIO")
     parser.add_argument("--dry", action="store_true", help="Bypass concert-hall reverb for dry comparison")
@@ -448,7 +408,6 @@ def main() -> None:
     )
     args = parser.parse_args()
     render_wav(args.output, dry_only=args.dry)
-
 
 if __name__ == "__main__":
     main()

@@ -14,7 +14,7 @@ Key architectural highlights:
 
 ## How to test
 
-1. **RTL & Module Simulation:** Run `pytest test/test_protocols.py` for Python ISS protocol tests, `make -C hw/tb TEST=<alu|decode|jump|crc>` for Hardcaml module cocotb verification, and `make -C test` (with `GATES=yes` for gate-level simulation) for top-level `tt_um_chronio` verification against the behavioral IHP SRAM model.
+1. **RTL & Formal Verification:** Run `pytest test/test_protocols.py` for Python ISS protocol tests, `make formal` for SymbiYosys proofs on the leaf blocks and `lane_isolation`, `make protocols-sim` for protocol simulation, and `make -C test` (with `GATES=yes` for gate-level simulation) for top-level `tt_um_chronio` verification against the behavioral IHP SRAM model.
 2. **Silicon / Host Bring-Up:** Issue 4-wire SPI Mode 0 commands over `ui_in[2:0]` (`SCK`, `CS_n`, `MOSI`) and `uo_out[0]` (`MISO`): `READ_ID` (`0x00`, returns `"ChronIO\0"`), `WRITE_IMEM` (`0x01`), `READ_IMEM` (`0x02`), `LANE_CTRL` (`0x03`), `PUSH_TX_FIFO` (`0x04`), `POP_RX_FIFO` (`0x05`), and `READ_STATUS` (`0x06`). All 4 lanes boot halted after reset so the host MCU can load firmware safely before enabling them.
 
 ## External hardware
